@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+artifacts/
+.test-data/
+# Anahtar ve kişisel ayar dosyaları depoya girmesin
+token.bin
+settings.json
+.env*
+.dev.vars

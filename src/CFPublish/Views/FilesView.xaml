@@ -1,0 +1,74 @@
+<UserControl x:Class="CFPublish.Views.FilesView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             AllowDrop="True" PreviewKeyDown="OnKey" PreviewMouseDown="OnMouse" DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop" Background="Transparent">
+  <Grid Margin="34,28,34,24">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel>
+      <StackPanel x:Name="Actions" DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal">
+        <Button x:Name="DeleteButton" Style="{StaticResource Secondary}" Content="Sil" IsEnabled="False" Margin="0,0,10,0" Click="Delete"/>
+        <Button x:Name="UploadButton" Style="{StaticResource Primary}" Content="Dosya yükle" Click="Pick"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal">
+        <TextBlock Text="Dosyalar" Style="{StaticResource Title}" Margin="0,0,22,0"/>
+        <RadioButton x:Name="TabLocal" Style="{StaticResource Nav}" Tag="&#xE977;" Content="Bilgisayar" GroupName="Source" Checked="SwitchSource"/>
+        <RadioButton x:Name="TabR2" Style="{StaticResource Nav}" Tag="&#xE753;" Content="R2" GroupName="Source" Checked="SwitchSource"/>
+        <RadioButton x:Name="TabPages" Style="{StaticResource Nav}" Tag="&#xE774;" Content="Pages" GroupName="Source" Checked="SwitchSource"/>
+      </StackPanel>
+    </DockPanel>
+    <DockPanel x:Name="AddressBar" Grid.Row="1" Margin="0,14,0,10">
+      <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Geri (Alt+Sol)" AutomationProperties.Name="Geri" Click="Back"/>
+      <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="İleri (Alt+Sağ)" AutomationProperties.Name="İleri" Click="Forward"/>
+      <Button x:Name="UpButton" Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="Üst klasör (Alt+Yukarı)" AutomationProperties.Name="Üst klasör" Click="Up"/>
+      <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Yenile (F5)" AutomationProperties.Name="Yenile" Click="Refresh"/>
+      <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Margin="8,0,0,0" MinHeight="36" MouseLeftButtonDown="EditAddress">
+        <Grid>
+          <WrapPanel x:Name="Crumbs" Margin="10,5" VerticalAlignment="Center"/>
+          <TextBox x:Name="Address" Visibility="Collapsed" KeyDown="AddressKey" LostKeyboardFocus="AddressLost" AutomationProperties.Name="Adres"/>
+        </Grid>
+      </Border>
+    </DockPanel>
+
+    <Border x:Name="Empty" Grid.Row="2" Style="{StaticResource Card}" VerticalAlignment="Top" Margin="0,8,0,0">
+      <StackPanel>
+        <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}"/>
+        <TextBlock x:Name="EmptyText" Style="{StaticResource Muted}" Margin="0,6,0,16"/>
+        <Button Style="{StaticResource Primary}" Content="Ayarları aç" HorizontalAlignment="Left" Click="OpenSettings"/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="ListCard" Grid.Row="2" Style="{StaticResource Card}" Padding="6">
+      <Grid>
+        <ListView x:Name="Files" FocusVisualStyle="{x:Null}" BorderThickness="0" Background="Transparent" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                  SelectionChanged="OnSelection" MouseDoubleClick="OnDoubleClick" AutomationProperties.Name="Dosya listesi">
+          <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          </Style></ListView.ItemContainerStyle>
+          <ListView.ItemTemplate><DataTemplate>
+            <Grid Margin="4,3">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto" MinWidth="150"/></Grid.ColumnDefinitions>
+              <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Style="{StaticResource Text}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding Name}"/>
+              <TextBlock Grid.Column="2" Style="{StaticResource Muted}" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="3" Margin="20,0,0,0" Style="{StaticResource Muted}" Text="{Binding DateText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+          </DataTemplate></ListView.ItemTemplate>
+        </ListView>
+        <TextBlock x:Name="ListMessage" Style="{StaticResource Muted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" MaxWidth="440" IsHitTestVisible="False"/>
+        <Border x:Name="DropHint" Background="{DynamicResource Accent}" CornerRadius="7" Visibility="Collapsed" IsHitTestVisible="False">
+          <TextBlock x:Name="DropText" Foreground="{DynamicResource OnAccent}" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="24"/>
+        </Border>
+      </Grid>
+    </Border>
+
+    <StackPanel Grid.Row="3" Margin="2,12,0,0">
+      <DockPanel x:Name="Work" Visibility="Collapsed">
+        <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Durdur" Margin="16,0,0,0" Click="Cancel"/>
+        <ProgressBar x:Name="Bar" Style="{StaticResource Bar}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <DockPanel Margin="0,6,0,0">
+        <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Daha fazla göster" Visibility="Collapsed" Click="More"/>
+        <TextBlock x:Name="Status" Style="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+    </StackPanel>
+  </Grid>
+</UserControl>

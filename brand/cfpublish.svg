@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CFPublish">
+  <rect width="64" height="64" rx="15" fill="#0E4F4A"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M43.75 37.45A15 15 0 1 1 26.55 20.25" stroke="#F3F1E7" stroke-width="6.5"/>
+    <path d="M29.5 34.5L49.5 14.5M37.5 14.5H49.5V26.5" stroke="#FFC83D" stroke-width="6"/>
+  </g>
+</svg>

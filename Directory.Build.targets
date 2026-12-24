@@ -1,0 +1,7 @@
+<Project>
+  <!-- WPF SDK'sı bu iki ad alanını örtük listeden çıkarır; burada geri eklenir. -->
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

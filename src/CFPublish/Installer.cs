@@ -1,0 +1,81 @@
+using System.Diagnostics;
+using CFPublish.Core;
+using Microsoft.Win32;
+
+namespace CFPublish;
+
+/// <summary>Tek dosyalık programın kendini kullanıcı hesabına kurması ve kaldırması. Yönetici izni gerekmez.</summary>
+internal static class Installer
+{
+    private const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CFPublish";
+    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "CFPublish");
+    private static string Program => Path.Combine(Folder, "CFPublish.exe");
+    private static string StartLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "CFPublish.lnk");
+    private static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CFPublish.lnk");
+
+    /// <summary>İndirilen dosyanın adı "CFPublish-Kurulum.exe"; kurulan kopyanınki "CFPublish.exe".</summary>
+    public static bool IsSetupFile => Path.GetFileName(Environment.ProcessPath ?? "").Contains("Kurulum", StringComparison.OrdinalIgnoreCase);
+
+    public static void CopyProgram()
+    {
+        Directory.CreateDirectory(Folder);
+        var temp = Program + ".yeni";
+        File.Copy(Environment.ProcessPath!, temp, true);
+        File.Move(temp, Program, true);
+    }
+
+    public static void Register(bool desktop)
+    {
+        Shortcut(StartLink);
+        if (desktop) Shortcut(DesktopLink);
+        using var key = Registry.CurrentUser.CreateSubKey(UninstallKey);
+        key.SetValue("DisplayName", "CFPublish");
+        key.SetValue("DisplayVersion", typeof(Installer).Assembly.GetName().Version!.ToString(3));
+        key.SetValue("Publisher", "CFPublish");
+        key.SetValue("DisplayIcon", Program);
+        key.SetValue("InstallLocation", Folder);
+        key.SetValue("UninstallString", $"\"{Program}\" --uninstall");
+        key.SetValue("EstimatedSize", (int)(new FileInfo(Program).Length / 1024), RegistryValueKind.DWord);
+        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+        key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+    }
+
+    public static void StartInstalled() => Process.Start(new ProcessStartInfo(Program) { UseShellExecute = true, WorkingDirectory = Folder })?.Dispose();
+
+    public static void UninstallInteractive()
+    {
+        var (ok, wipe) = ConfirmWindow.AskWithOption("CFPublish kaldırılsın mı?", "Program ve kısayolları bu bilgisayardan kaldırılır. Cloudflare'deki siten ve dosyaların etkilenmez.",
+            "Kaldır", "Ayarlarımı ve kayıtlı API anahtarımı da sil");
+        if (!ok) return;
+        if (Process.GetProcessesByName("CFPublish").Any(p => p.Id != Environment.ProcessId))
+        {
+            ConfirmWindow.Info("CFPublish hâlâ açık", "Açık CFPublish penceresini kapatıp kaldırmayı yeniden başlat.");
+            return;
+        }
+        File.Delete(StartLink);
+        File.Delete(DesktopLink);
+        if (wipe)
+        {
+            var data = SettingsStore.DefaultDirectory;
+            foreach (var name in new[] { "token.bin", "settings.json" }) File.Delete(Path.Combine(data, name));
+            var records = Path.Combine(data, "yayinlar");
+            if (Directory.Exists(records)) Directory.Delete(records, true);
+            if (Directory.Exists(data) && !Directory.EnumerateFileSystemEntries(data).Any()) Directory.Delete(data);
+        }
+        Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+        if (!string.Equals(Environment.ProcessPath, Program, StringComparison.OrdinalIgnoreCase)) return;
+        // Çalışan program kendini silemez; kapandıktan sonra dosyası, ardından yalnızca boşsa klasörü silinir.
+        Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c ping -n 4 127.0.0.1 >nul & del /q \"{Program}\" & rd \"{Folder}\"")
+        { CreateNoWindow = true, UseShellExecute = false, WorkingDirectory = Path.GetTempPath() })?.Dispose();
+    }
+
+    private static void Shortcut(string path)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic link = shell.CreateShortcut(path);
+        link.TargetPath = Program;
+        link.WorkingDirectory = Folder;
+        link.Description = "Cloudflare Pages ve R2 yöneticisi";
+        link.Save();
+    }
+}

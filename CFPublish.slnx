@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/CFPublish/CFPublish.csproj" DefaultStartup="true" />
+  <Project Path="src/CFPublish.Core/CFPublish.Core.csproj" />
+  <Project Path="tests/CFPublish.Tests/CFPublish.Tests.csproj" />
+  <Project Path="tools/FakeCloudflare/FakeCloudflare.csproj" />
+</Solution>

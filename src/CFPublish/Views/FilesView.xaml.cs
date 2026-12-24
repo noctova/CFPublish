@@ -1,0 +1,361 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using CFPublish.Core;
+using Microsoft.Win32;
+
+namespace CFPublish.Views;
+
+public partial class FilesView : UserControl
+{
+    private sealed record Row(BrowseEntry Entry)
+    {
+        public string Name => Entry.Name;
+        public string Key => Entry.Path;
+        public bool IsFolder => Entry.IsFolder;
+        public string Icon => IsFolder ? "\uE8B7" : "\uE8A5";
+        public string SizeText => Entry.Size is { } s ? Format.Size(s) : "";
+        public string DateText => Entry.Note is { Length: > 0 } note ? note : Entry.Date is { } d ? Format.Date(d) : "";
+    }
+
+    private sealed class Place(IBrowseSource source, string start) { public IBrowseSource Source => source; public NavHistory History { get; } = new(start); }
+
+    private readonly AppState _state;
+    private readonly Action _openSettings;
+    private readonly ObservableCollection<Row> _rows = [];
+    private CancellationTokenSource? _work;
+    private Place _local = null!, _r2 = null!, _pages = null!, _place = null!;
+    private string? _next;
+    private int _load;
+
+    /// <summary>R2'de açık olan klasör; yüklemelerin hedefi. Başka sekmedeyken de geçerlidir.</summary>
+    private string Prefix => _r2.History.Current;
+
+    public FilesView(AppState state, Action openSettings)
+    {
+        InitializeComponent();
+        (_state, _openSettings) = (state, openSettings);
+        Files.ItemsSource = _rows;
+        ResetPlaces();
+        state.Changed += ResetPlaces;
+        Loaded += async (_, _) => await LoadAsync();
+        (state.FilesReady ? TabR2 : TabLocal).IsChecked = true;
+    }
+
+    private void ResetPlaces()
+    {
+        var s = _state.Settings;
+        _local = new(new LocalSource(), Directory.Exists(s.SiteFolder) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(s.SiteFolder)) : "");
+        _r2 = new(new R2Source(_state.R2, s.Bucket), "");
+        _pages = new(new PagesSource(_state.Api, s.ProjectName, _state.Records), "");
+        PickPlace();
+    }
+
+    private void PickPlace() => _place = TabLocal.IsChecked == true ? _local : TabPages.IsChecked == true ? _pages : _r2;
+
+    private async void SwitchSource(object sender, RoutedEventArgs e)
+    {
+        PickPlace();
+        if (_work is null) Say("", false);
+        if (IsLoaded) await LoadAsync();
+    }
+
+    private async Task LoadAsync(bool append = false)
+    {
+        var id = ++_load;
+        var place = _place;
+        var path = place.History.Current;
+        var ready = place == _local || (place == _r2 ? _state.FilesReady : _state.PagesReady);
+        EmptyTitle.Text = place == _r2 ? "R2 dosyalarını görmek için bucket seç" : "Yayınları görmek için Pages projesini seç";
+        EmptyText.Text = place == _r2 ? "Ayarlarda API anahtarını girip dosyalarının bulunduğu bucket'ı seç." : "Ayarlarda API anahtarını, sitenin klasörünü ve Pages projesini gir.";
+        Empty.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        ListCard.Visibility = AddressBar.Visibility = Actions.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        DeleteButton.Visibility = place == _r2 ? Visibility.Visible : Visibility.Collapsed;
+        UploadButton.Visibility = place == _pages ? Visibility.Collapsed : Visibility.Visible;
+        UploadButton.Content = place == _local ? "R2'ye yükle" : "Dosya yükle";
+        ShowAddress(false);
+        MoreButton.Visibility = Visibility.Collapsed;
+        if (!append) { _rows.Clear(); _next = null; ListMessage.Text = "Yükleniyor…"; }
+        UpdateButtons();
+        if (!ready) return;
+        BuildCrumbs();
+        try
+        {
+            var page = await place.Source.ListAsync(path, append ? _next : null, CancellationToken.None);
+            if (id != _load) return;
+            foreach (var entry in page.Entries) _rows.Add(new(entry));
+            _next = page.Next;
+            MoreButton.Visibility = _next is null ? Visibility.Collapsed : Visibility.Visible;
+            ListMessage.Text = _rows.Count > 0 ? "" : place == _r2 ? "Burada henüz dosya yok.\nYüklemek için dosya ya da klasörleri buraya sürükle."
+                : place == _pages ? "Bu projede henüz yayın yok." : "Bu klasör boş.";
+            if (place == _pages && _work is null)
+                Say(path.Length == 0 ? "Cloudflare yayındaki dosyaların listesini vermiyor. Yalnızca CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılan yayınların içine girilebilir."
+                    : "CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Bir dosyayı açınca tarayıcıda yayındaki hâli gösterilir.", false);
+        }
+        catch (Exception ex)
+        {
+            if (id != _load) return;
+            if (append) { Say(ErrorText.For(ex), true); MoreButton.Visibility = Visibility.Visible; } else ListMessage.Text = ErrorText.For(ex);
+        }
+    }
+
+    private void UpdateButtons()
+    {
+        BackButton.IsEnabled = _place.History.CanBack;
+        ForwardButton.IsEnabled = _place.History.CanForward;
+        UpButton.IsEnabled = _place.Source.Parent(_place.History.Current) is not null;
+        DeleteButton.IsEnabled = _work is null && Files.SelectedItems.Count > 0;
+        UploadButton.IsEnabled = _work is null && (_place != _local || (Files.SelectedItems.Count > 0 && _place.History.Current.Length > 0 && _state.FilesReady));
+    }
+
+    private void BuildCrumbs()
+    {
+        Crumbs.Children.Clear();
+        foreach (var (text, target) in _place.Source.Crumbs(_place.History.Current))
+        {
+            if (Crumbs.Children.Count > 0) Crumbs.Children.Add(new TextBlock { Text = "\uE76C", FontFamily = (FontFamily)FindResource("IconFont"), Style = (Style)FindResource("Muted"), FontSize = 10, Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            var button = new Button { Content = new TextBlock { Text = text }, Style = (Style)FindResource("Link") };
+            System.Windows.Automation.AutomationProperties.SetName(button, text);
+            button.Click += async (_, _) => await OpenAsync(target);
+            Crumbs.Children.Add(button);
+        }
+    }
+
+    private async Task OpenAsync(string path)
+    {
+        _place.History.Go(path);
+        if (_work is null) Say("", false);
+        await LoadAsync();
+        Files.Focus();
+    }
+
+    private async Task ActivateAsync(BrowseEntry entry)
+    {
+        if (entry.IsFolder)
+        {
+            if (entry.CanOpen) await OpenAsync(entry.Path);
+            else Say("Bu yayın CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılmadığı için dosya listesi yok.", false);
+        }
+        else if (entry.Url is not null) Shell.OpenUrl(entry.Url);
+        else if (_place == _local)
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(entry.Path) { UseShellExecute = true })?.Dispose(); }
+            catch (System.ComponentModel.Win32Exception ex) { Say("Dosya açılamadı: " + ex.Message, true); }
+        }
+    }
+
+    private async void OnDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        var item = e.OriginalSource as DependencyObject;
+        while (item is not null and not ListViewItem) item = item is Visual ? VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item);
+        if (e.ChangedButton == MouseButton.Left && (item as ListViewItem)?.DataContext is Row row) await ActivateAsync(row.Entry);
+    }
+
+    private async void OnMouse(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2)) return;
+        e.Handled = true;
+        await StepAsync(e.ChangedButton == MouseButton.XButton1);
+    }
+
+    private async Task StepAsync(bool back)
+    {
+        var history = _place.History;
+        if (back ? !history.CanBack : !history.CanForward) return;
+        if (back) history.Back(); else history.Forward();
+        if (_work is null) Say("", false);
+        await LoadAsync();
+    }
+
+    private async Task UpAsync() { if (_place.Source.Parent(_place.History.Current) is { } parent) await OpenAsync(parent); }
+
+    private async void OnKey(object sender, KeyEventArgs e)
+    {
+        if (Address.IsKeyboardFocused) return;
+        var alt = Keyboard.Modifiers == ModifierKeys.Alt;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        Func<Task>? action = key switch
+        {
+            Key.Left when alt => () => StepAsync(true),
+            Key.Right when alt => () => StepAsync(false),
+            Key.Up when alt => UpAsync,
+            Key.Back => UpAsync,
+            Key.F5 => () => LoadAsync(),
+            Key.Delete when _place == _r2 && Files.IsKeyboardFocusWithin => DeleteAsync,
+            Key.Enter when Files.IsKeyboardFocusWithin && Files.SelectedItem is Row row => () => ActivateAsync(row.Entry),
+            Key.L when Keyboard.Modifiers == ModifierKeys.Control => () => { ShowAddress(true); return Task.CompletedTask; },
+            _ => null,
+        };
+        if (action is null) return;
+        e.Handled = true;
+        await action();
+    }
+
+    private void ShowAddress(bool edit)
+    {
+        // Pages yolları yayın kimliği içerir; elle yazılacak bir adres değildir.
+        edit &= _place != _pages;
+        Address.Visibility = edit ? Visibility.Visible : Visibility.Collapsed;
+        Crumbs.Visibility = edit ? Visibility.Hidden : Visibility.Visible;
+        if (!edit) return;
+        Address.Text = _place.History.Current;
+        Address.Focus();
+        Address.SelectAll();
+    }
+
+    private void EditAddress(object sender, MouseButtonEventArgs e) => ShowAddress(true);
+    private void AddressLost(object sender, KeyboardFocusChangedEventArgs e) => ShowAddress(false);
+
+    private async void AddressKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; ShowAddress(false); Files.Focus(); }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        try { if (_place.Source.Resolve(Address.Text) is { } path) await OpenAsync(path); }
+        catch (Exception ex) when (ex is UserException or ArgumentException or NotSupportedException or IOException) { Say(ErrorText.For(ex), true); }
+    }
+
+    private bool CanDrop(DragEventArgs e) => _work is null && _place == _r2 && _state.FilesReady && e.Data.GetDataPresent(DataFormats.FileDrop);
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        var ok = CanDrop(e);
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        DropText.Text = $"Bırak, \"{(Prefix.Length == 0 ? _state.Settings.Bucket : Prefix.TrimEnd('/'))}\" içine yüklensin";
+        DropHint.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnDragLeave(object sender, DragEventArgs e) => DropHint.Visibility = Visibility.Collapsed;
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        DropHint.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+        if (!CanDrop(e) || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        // Gezgin, bırakma işlemi dönene kadar bekler; onay penceresi onu kilitlemesin.
+        Dispatcher.BeginInvoke(async () => await UploadAsync(paths));
+    }
+
+    private async void Pick(object sender, RoutedEventArgs e)
+    {
+        if (_place == _local)
+        {
+            var rows = Files.SelectedItems.Cast<Row>().ToList();
+            var target = _state.Settings.Bucket + (Prefix.Length > 0 ? "/" + Prefix.TrimEnd('/') : "");
+            if (rows.Count > 0 && ConfirmWindow.Ask("R2'ye yüklensin mi?", $"Seçtiklerin \"{target}\" içine yüklenir. Başka bir klasöre yüklemek için önce R2 sekmesinde o klasörü aç.", "Yükle", [.. rows.Select(r => r.Name)]))
+                await UploadAsync([.. rows.Select(r => r.Key)]);
+            return;
+        }
+        var dialog = new OpenFileDialog { Multiselect = true, Title = "R2'ye yüklenecek dosyalar" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) == true) await UploadAsync(dialog.FileNames);
+    }
+
+    internal Task UploadAsync(string[] paths) => RunAsync("Yükleme", async (r2, ct) =>
+    {
+        Say("Dosyalar denetleniyor…", false);
+        var prefix = Prefix;
+        var items = await Task.Run(() => UploadPlanner.Plan(paths, prefix), ct);
+        if (items.Count == 0) return "Yüklenecek dosya bulunamadı.";
+
+        var existing = new System.Collections.Concurrent.ConcurrentBag<string>();
+        await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, t) => { if (await r2.ExistsAsync(i.Key, t)) existing.Add(i.Key); });
+        if (!existing.IsEmpty && !ConfirmWindow.Ask(existing.Count == 1 ? "Dosyanın üzerine yazılsın mı?" : $"{existing.Count:N0} dosyanın üzerine yazılsın mı?",
+            "Bu adlar bucket'ta zaten var. Üzerine yazılan eski içerik geri getirilemez.", "Üzerine yaz", [.. existing.Order()], danger: true))
+            return "Yükleme yapılmadı.";
+
+        long total = Math.Max(1, items.Sum(i => i.Size)), sent = 0, last = 0;
+        var done = 0;
+        var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
+        void Report()
+        {
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref last) < 60 && done < items.Count) return;
+            Interlocked.Exchange(ref last, now);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_work is null) return;
+                Bar.Value = Math.Clamp((double)Interlocked.Read(ref sent) / total, 0, 1);
+                Say($"Yükleniyor ({done}/{items.Count} dosya, {Format.Size(Interlocked.Read(ref sent))} / {Format.Size(total)})", false);
+            });
+        }
+        await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (item, t) =>
+        {
+            try { await r2.UploadAsync(item, n => { Interlocked.Add(ref sent, n); Report(); }, t); Interlocked.Increment(ref done); }
+            catch (Exception ex) when (!t.IsCancellationRequested) { failed.Add($"{item.Key}: {ErrorText.For(ex)}"); }
+            Report();
+        });
+        return Summary(done, "dosya yüklendi", failed);
+    });
+
+    private async void Delete(object sender, RoutedEventArgs e) => await DeleteAsync();
+
+    internal Task DeleteAsync()
+    {
+        var rows = Files.SelectedItems.Cast<Row>().ToList();
+        return rows.Count == 0 || _place != _r2 ? Task.CompletedTask : RunAsync("Silme", async (r2, ct) =>
+        {
+            Say("Silinecekler listeleniyor…", false);
+            var keys = new HashSet<string>(rows.Where(r => !r.IsFolder).Select(r => r.Key), StringComparer.Ordinal);
+            foreach (var folder in rows.Where(r => r.IsFolder)) keys.UnionWith((await r2.ListAllAsync(folder.Key, ct)).Select(o => o.Key));
+            if (keys.Count == 0) return "Silinecek dosya bulunamadı.";
+            if (!ConfirmWindow.Ask(keys.Count == 1 ? "Bu dosya silinsin mi?" : $"{keys.Count:N0} dosya silinsin mi?",
+                $"\"{_state.Settings.Bucket}\" bucket'ından kalıcı olarak silinir ve geri getirilemez.", keys.Count == 1 ? "Dosyayı sil" : $"{keys.Count:N0} dosyayı sil", [.. keys.Order()], danger: true))
+                return "Hiçbir dosya silinmedi.";
+
+            var done = 0;
+            var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
+            await Parallel.ForEachAsync(keys, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (key, t) =>
+            {
+                try { await r2.DeleteAsync(key, t); Interlocked.Increment(ref done); }
+                catch (Exception ex) when (!t.IsCancellationRequested) { failed.Add($"{key}: {ErrorText.For(ex)}"); }
+                _ = Dispatcher.BeginInvoke(() => { if (_work is not null) { Bar.Value = (double)done / keys.Count; Say($"Siliniyor ({done}/{keys.Count})", false); } });
+            });
+            return Summary(done, "dosya silindi", failed);
+        });
+    }
+
+    private static string Summary(int done, string what, IReadOnlyCollection<string> failed) => failed.Count == 0
+        ? $"{done:N0} {what}."
+        : throw new UserException($"{done:N0} {what}, {failed.Count:N0} dosyada sorun çıktı. {string.Join(" ", failed.Take(3))}");
+
+    private async Task RunAsync(string name, Func<R2Client, CancellationToken, Task<string>> action)
+    {
+        if (_work is not null) return;
+        _work = new CancellationTokenSource();
+        _state.Begin(name);
+        Bar.Value = 0;
+        Work.Visibility = Visibility.Visible;
+        CancelButton.IsEnabled = true;
+        UpdateButtons();
+        string message;
+        var error = false;
+        try { message = await action(_state.R2(), _work.Token); }
+        catch (OperationCanceledException) { message = $"{name} durduruldu. O ana kadar tamamlanan dosyalar geçerli."; }
+        catch (Exception ex) { message = ErrorText.For(ex); error = true; }
+        _work.Dispose();
+        _work = null;
+        _state.End(name);
+        Work.Visibility = Visibility.Collapsed;
+        UpdateButtons();
+        Say(message, error);
+        if (_place == _r2) await LoadAsync();
+    }
+
+    private void Say(string text, bool error)
+    {
+        Status.Text = text;
+        Status.SetResourceReference(TextBlock.ForegroundProperty, error ? "DangerInk" : "MutedInk");
+    }
+
+    private void OnSelection(object sender, SelectionChangedEventArgs e) => UpdateButtons();
+    private async void Refresh(object sender, RoutedEventArgs e) { Say("", false); await LoadAsync(); }
+    private async void Back(object sender, RoutedEventArgs e) => await StepAsync(true);
+    private async void Forward(object sender, RoutedEventArgs e) => await StepAsync(false);
+    private async void Up(object sender, RoutedEventArgs e) => await UpAsync();
+    private async void More(object sender, RoutedEventArgs e) => await LoadAsync(append: true);
+    private void Cancel(object sender, RoutedEventArgs e) { CancelButton.IsEnabled = false; _work?.Cancel(); }
+    private void OpenSettings(object sender, RoutedEventArgs e) => _openSettings();
+}
