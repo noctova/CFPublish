@@ -2,56 +2,56 @@
 
 # CFPublish
 
-**Türkçe** · [English](README.en.md)
+**English** · [Türkçe](README.tr.md)
 
-Cloudflare Pages, statik Workers siteleri ve R2'yi Windows'tan yöneten masaüstü programı. Cloudflare'in resmî ürünü değildir.
+A Windows desktop app for managing Cloudflare Pages, static Workers sites and R2. It is not an official Cloudflare product.
 
-- **Yayınla:** Seçilen klasörü tek düğmeyle, zip'lemeden seçilen Pages projesine ya da statik dosyalı Worker'a yükler. Her sitenin klasörü ayrı hatırlanır. Yalnızca yeni ve değişmiş dosyalar gönderilir.
-- **Dosyalar:** Bilgisayar, R2 ve Site sekmelerinde klasör klasör gezinir. Masaüstü, İndirilenler, sürücüler ve site klasörleri için kısayollar, klasör içinde arama (Ctrl+F), sütuna göre sıralama ve sağ tık menüsü vardır. Bucket ve site aynı ekrandan seçilir. R2 dosyaları onay alınarak silinir.
-- **R2'de sürükle bırak:** Bilgisayar ve R2 yan yana iki panelde durur. Dosya ve klasörler iki yöne de sürüklenir; Windows Gezgini'nden R2'ye, R2'den Gezgin'e ya da masaüstüne de bırakılabilir. R2 içinde bir klasöre bırakmak taşır, Ctrl ile kopyalar. Var olan dosyaların üzerine sormadan yazılmaz.
-- **Ayarlar:** API anahtarı, hesap, R2 veri bölgesi ve dil. Program Windows'un dilini izler: Türkçe Windows'ta Türkçe, diğerlerinde İngilizce açılır. Ayarlar ekranının üstünden değiştirilebilir.
+- **Publish:** Uploads the folder you choose to the selected Pages project, or to a Worker with static files, with one button and no zipping. Each site's folder is remembered separately. Only new and changed files are sent.
+- **Files:** Browse folder by folder in the Computer, R2 and Site tabs. There are shortcuts for the desktop, downloads, drives and site folders, search within a folder (Ctrl+F), sorting by column and a right-click menu. You choose the bucket and the site on the same screen. R2 files are deleted only after you confirm.
+- **Drag and drop in R2:** Your computer and R2 sit side by side in two panes. Drag files and folders in either direction, from File Explorer to R2, or from R2 to File Explorer or the desktop. Dropping onto a folder inside R2 moves; holding Ctrl copies. Existing files are never overwritten without asking.
+- **Settings:** API token, account, R2 data location and language. The app follows the Windows language: Turkish on Turkish Windows, English otherwise. You can change it at the top of the Settings screen.
 
-## Kurulum
+## Installation
 
-1. [Son sürüm sayfasından](https://github.com/noctova/CFPublish/releases/latest) `CFPublish-Kurulum.exe` dosyasını indir.
-2. Dosyayı açıp **Kur ve aç**'a bas.
+1. Download `CFPublish-Kurulum.exe` (the setup file) from the [latest release](https://github.com/noctova/CFPublish/releases/latest).
+2. Open it and click **Install and open**.
 
-Node.js, .NET, Wrangler ya da yönetici izni gerekmez. Windows 10/11, 64 bit. İstersen [kendin derleyebilirsin](#geliştirme).
+Node.js, .NET, Wrangler and administrator rights are not needed. Windows 10/11, 64-bit. You can also [build it yourself](#development).
 
-Kurulum dosyası dijital olarak imzalı değildir, bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" uyarısını gösterebilir. Dosyayı bu depodan indirdiysen **Ek bilgi**, ardından **Yine de çalıştır** ile açabilirsin. Dosyanın SHA-256 özeti sürüm notlarında yazar; PowerShell'de `Get-FileHash CFPublish-Kurulum.exe` ile karşılaştırabilirsin.
+The setup file is not digitally signed, so Windows may show "Windows protected your PC". If you downloaded it from this repository, you can open it with **More info**, then **Run anyway**. The file's SHA-256 hash is in the release notes; compare it in PowerShell with `Get-FileHash CFPublish-Kurulum.exe`.
 
-### İlk ayar
+### First-time setup
 
-1. Cloudflare panelinde özel bir hesap API anahtarı (Account API Token) oluştur. İzinleri: **Account · Cloudflare Pages · Edit**, **Account · Workers Scripts · Edit** ve **Account · Workers R2 Storage · Edit**. Worker siten yoksa Workers Scripts iznini ekleme; bu izin hesaptaki bütün Worker'ları değiştirebilir.
-2. CFPublish'te **Ayarlar**'ı aç, anahtarı ve Hesap Kimliği'ni (Account ID) gir, **Kaydet ve bağlan**'a bas.
-3. **Yayınla** ekranında siteni ve klasörünü, **Dosyalar** ekranında bucket'ını seç.
+1. In the Cloudflare dashboard, create a custom Account API Token with these permissions: **Account · Cloudflare Pages · Edit**, **Account · Workers Scripts · Edit** and **Account · Workers R2 Storage · Edit**. If you have no Worker sites, leave out Workers Scripts; that permission can change every Worker in the account.
+2. In CFPublish, open **Settings**, enter the token and the Account ID, and click **Save and connect**.
+3. Choose your site and its folder on the **Publish** screen, and your bucket on the **Files** screen.
 
-Site ve bucket Cloudflare'de önceden oluşturulmuş olmalı.
+The site and the bucket must already exist in Cloudflare.
 
-## Güvenlik
+## Security
 
-- Anahtar `%APPDATA%\CFPublish\token.bin` dosyasında Windows veri korumasıyla (DPAPI) şifreli durur; başka bir Windows hesabıyla açılamaz.
-- Program günlük (log) tutmaz ve Cloudflare dışında hiçbir yere bağlanmaz.
-- `.env*`, `.git` ve `node_modules` yayına katılmaz.
+- The token is stored in `%APPDATA%\CFPublish\token.bin`, encrypted with Windows data protection (DPAPI). It can't be opened with another Windows account.
+- The app keeps no logs and connects to nothing except Cloudflare.
+- `.env*`, `.git` and `node_modules` are not published.
 
-## Sınırlar
+## Limits
 
-- Yalnızca statik siteler. `functions` klasörü ya da `_worker.js` varsa yayın başlatılmaz.
-- Kod içeren Worker'lara yayın yapılmaz. Statik Worker'ın ayarları, bağlamaları ve adresleri korunur; yeni sürümün ayarları canlı sürümle aynı çıkmazsa yayına alınmaz.
-- R2'de taşıma, kopyalayıp asıl dosyayı silmektir. Kopya doğrulanmadan asıl dosya silinmez. Yaklaşık 5 GB'tan büyük dosyalar R2 içinde taşınamaz.
-- Sitelere Cloudflare dosya başına en çok 25 MiB kabul eder.
-- Cloudflare bir yayının dosyalarını listelemez. Site sekmesi, CFPublish'in kendi yayınlarında tuttuğu kaydı gösterir (`%APPDATA%\CFPublish\yayinlar`, son 50 yayın; yalnızca dosya adları ve boyutları).
+- Static sites only. If there is a `functions` folder or a `_worker.js` file, publishing does not start.
+- Workers that contain code are not published to. A static Worker's settings, bindings and addresses are kept; if the new version's settings don't match the live version, it is not put live.
+- Moving in R2 means copying and then deleting the original. The original is not deleted until the copy is verified. Files over about 5 GB can't be moved inside R2.
+- For sites, Cloudflare accepts at most 25 MiB per file.
+- Cloudflare doesn't list the files in a deployment. The Site tab shows the record CFPublish keeps of its own deployments (`%APPDATA%\CFPublish\yayinlar`, last 50 deployments; file names and sizes only).
 
-## Geliştirme
+## Development
 
-.NET 10 SDK gerekir. `build.ps1` testleri çalıştırır ve `artifacts/CFPublish-Kurulum.exe` dosyasını üretir.
+Requires the .NET 10 SDK. `build.ps1` runs the tests and produces `artifacts/CFPublish-Kurulum.exe`.
 
-`tools/FakeCloudflare`, gerçek hesaba dokunmadan denemek için yerel bir sahte sunucudur. Debug derlemesini `CFPUBLISH_FAKE=http://localhost:8799` ve `CFPUBLISH_DATA=<boş klasör>` ortam değişkenleriyle aç.
+`tools/FakeCloudflare` is a local fake server for trying things without touching a real account. Start the Debug build with the environment variables `CFPUBLISH_FAKE=http://localhost:8799` and `CFPUBLISH_DATA=<empty folder>`.
 
-Arayüz metinleri Türkçe ve İngilizce yan yana yazılır: kodda `T("Türkçesi", "English")`, XAML'de `{app:T 'Türkçesi', 'English'}`.
+Interface text is written in Turkish and English side by side: `T("Türkçesi", "English")` in code, `{app:T 'Türkçesi', 'English'}` in XAML.
 
-Logo: `brand/cfpublish.svg`. Simge dosyaları `tools/make-icon.ps1` ile üretilir.
+Logo: `brand/cfpublish.svg`. The icon files are generated with `tools/make-icon.ps1`.
 
-## Lisans
+## License
 
 [MIT](LICENSE)
