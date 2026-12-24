@@ -79,7 +79,7 @@ public partial class FilesView : UserControl
         SizeChanged += (_, _) =>
         {
             var narrow = ActualWidth < 820;
-            (Sidebar.Width, Sidebar.Tag, FilterBox.Width, Picker.MaxWidth) = narrow ? (56, "dar", 150, 220) : (216, null, 210, 420);
+            (Sidebar.Width, Sidebar.Tag, FilterBox.Width, Picker.MaxWidth) = narrow ? (50, "dar", 150, 220) : (216, null, 210, 420);
         };
         ShowSort();
         (state.FilesReady ? TabR2 : TabLocal).IsChecked = true;
