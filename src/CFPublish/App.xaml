@@ -39,12 +39,13 @@
       <Rectangle Margin="-3" RadiusX="9" RadiusY="9" StrokeThickness="2" Stroke="{DynamicResource Ink}"/>
     </ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="Secondary" TargetType="Button">
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
       <Setter Property="Background" Value="{DynamicResource ButtonBg}"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Padding" Value="16,8"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+          <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="False"/>
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Opacity" Value="0.86"/></Trigger>

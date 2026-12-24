@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using CFPublish.Core;
@@ -15,9 +16,36 @@ public partial class FilesView : UserControl
         public string Name => Entry.Name;
         public string Key => Entry.Path;
         public bool IsFolder => Entry.IsFolder;
-        public string Icon => IsFolder ? "\uE8B7" : "\uE8A5";
+        public string Icon => !IsFolder ? TypeIcon(Name) : Entry.Path.EndsWith(":\\", StringComparison.Ordinal) ? "\uEDA2" : "\uE8B7";
         public string SizeText => Entry.Size is { } s ? Format.Size(s) : "";
         public string DateText => Entry.Note is { Length: > 0 } note ? note : Entry.Date is { } d ? Format.Date(d) : "";
+
+        private static string TypeIcon(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".avif" or ".svg" or ".ico" or ".bmp" or ".psd" => "\uE8B9",
+            ".mp4" or ".mkv" or ".mov" or ".webm" or ".avi" => "\uE714",
+            ".mp3" or ".wav" or ".ogg" or ".flac" or ".m4a" => "\uE8D6",
+            ".zip" or ".rar" or ".7z" or ".gz" or ".tar" => "\uF012",
+            ".html" or ".htm" => "\uE774",
+            ".css" or ".js" or ".mjs" or ".ts" or ".json" or ".xml" or ".cs" or ".py" or ".php" => "\uE943",
+            _ => "\uE8A5",
+        };
+    }
+
+    private enum SortBy { Default, Name, Size, Date }
+
+    /// <summary>Klasörler her zaman üstte kalır.</summary>
+    private sealed class RowComparer(SortBy by, bool descending) : System.Collections.IComparer
+    {
+        private static readonly System.Globalization.CompareInfo Text = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
+        public int Compare(object? x, object? y)
+        {
+            var (a, b) = ((Row)x!, (Row)y!);
+            if (a.IsFolder != b.IsFolder) return a.IsFolder ? -1 : 1;
+            var names = Text.Compare(a.Name, b.Name, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
+            var order = by switch { SortBy.Size => Nullable.Compare(a.Entry.Size, b.Entry.Size), SortBy.Date => Nullable.Compare(a.Entry.Date, b.Entry.Date), _ => names };
+            return order == 0 ? names : descending ? -order : order;
+        }
     }
 
     private sealed class Place(IBrowseSource source, string start) { public IBrowseSource Source => source; public NavHistory History { get; } = new(start); }
@@ -28,6 +56,10 @@ public partial class FilesView : UserControl
     private CancellationTokenSource? _work;
     private Place _local = null!, _r2 = null!, _pages = null!, _place = null!;
     private string? _next;
+    private SortBy _sort;
+    private bool _descending;
+    private (Place? Place, string Path) _shownFolder;
+    private ListCollectionView Rows => (ListCollectionView)CollectionViewSource.GetDefaultView(_rows);
     private int _load;
 
     /// <summary>R2'de açık olan klasör; yüklemelerin hedefi. Başka sekmedeyken de geçerlidir.</summary>
@@ -39,10 +71,17 @@ public partial class FilesView : UserControl
         (_state, _openSettings) = (state, openSettings);
         Files.ItemsSource = _rows;
         ResetPlaces();
-        state.Changed += async () => { if (ResetPlaces() && IsLoaded) await LoadAsync(); };
+        state.Changed += async () => { var reset = ResetPlaces(); if (IsLoaded) await Task.WhenAll(reset ? LoadAsync() : Task.CompletedTask, LoadShortcutsAsync()); };
         state.CatalogChanged += FillPicker;
         state.BusyChanged += () => Picker.IsEnabled = _state.BusyWith is null;
-        Loaded += async (_, _) => await LoadAsync();
+        Loaded += async (_, _) => await Task.WhenAll(LoadAsync(), LoadShortcutsAsync());
+        // Dar pencerede kısayollar yalnızca simge olarak kalır.
+        SizeChanged += (_, _) =>
+        {
+            var narrow = ActualWidth < 820;
+            (Sidebar.Width, Sidebar.Tag, FilterBox.Width, Picker.MaxWidth) = narrow ? (56, "dar", 150, 220) : (216, null, 210, 420);
+        };
+        ShowSort();
         (state.FilesReady ? TabR2 : TabLocal).IsChecked = true;
     }
 
@@ -99,6 +138,107 @@ public partial class FilesView : UserControl
         else if (Picker.SelectedItem is string bucket) _state.SelectBucket(bucket);
     }
 
+    private async Task LoadShortcutsAsync()
+    {
+        ShortcutList.ItemsSource = await Shortcuts.LoadAsync(_state.Settings.SiteFolders());
+        ShowShortcuts();
+    }
+
+    private void ShowShortcuts()
+    {
+        Sidebar.Visibility = _place == _local ? Visibility.Visible : Visibility.Collapsed;
+        var current = _local.History.Current;
+        var marked = false;
+        // Site klasörü aynı zamanda hızlı erişimde olabilir; yalnızca ilki işaretlenir.
+        foreach (var item in ShortcutList.Items.OfType<Shortcut>())
+            marked |= item.IsCurrent = !marked && string.Equals(item.Path, current, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async void OpenShortcut(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is Shortcut s) await OpenAsync(s.Path);
+    }
+
+    private void Sort(object sender, RoutedEventArgs e)
+    {
+        var by = sender == SortSize ? SortBy.Size : sender == SortDate ? SortBy.Date : SortBy.Name;
+        // Boyut ve tarihte ilk tıklama en büyüğü ve en yeniyi öne alır.
+        _descending = _sort == by ? !_descending : by != SortBy.Name;
+        _sort = by;
+        ShowSort();
+    }
+
+    private void ShowSort()
+    {
+        // Yayın listesi her zaman yeniden eskiye gelir.
+        var sortable = _place != _pages || _place.History.Current.Length > 0;
+        Headers.Visibility = sortable ? Visibility.Visible : Visibility.Collapsed;
+        Rows.CustomSort = sortable && _sort != SortBy.Default ? new RowComparer(_sort, _descending) : null;
+        foreach (var (button, by, text) in new[] { (SortName, SortBy.Name, "Ad"), (SortSize, SortBy.Size, "Boyut"), (SortDate, SortBy.Date, "Tarih") })
+        {
+            button.Content = _sort == by ? $"{text} {(_descending ? "↓" : "↑")}" : text;
+            System.Windows.Automation.AutomationProperties.SetName(button, $"{text} sütununa göre sırala");
+        }
+    }
+
+    private void OnFilter(object sender, TextChangedEventArgs e)
+    {
+        var text = Filter.Text.Trim();
+        FilterHint.Visibility = Filter.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        var compare = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
+        Rows.Filter = text.Length == 0 ? null : r => compare.IndexOf(((Row)r).Name, text, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+        if (_rows.Count > 0) ListMessage.Text = Files.Items.Count == 0 ? "Bu klasörde eşleşen öğe yok." : "";
+        UpdateButtons();
+    }
+
+    private void FilterKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) Filter.Clear();
+        else if (e.Key is not (Key.Down or Key.Enter)) return;
+        e.Handled = true;
+        if (Files.Items.Count > 0 && Files.SelectedIndex < 0) Files.SelectedIndex = 0;
+        FocusList();
+    }
+
+    private void FocusList()
+    {
+        if (Files.SelectedItem is { } item) { Files.ScrollIntoView(item); Files.UpdateLayout(); if (Files.ItemContainerGenerator.ContainerFromItem(item) is ListViewItem row) { row.Focus(); return; } }
+        Files.Focus();
+    }
+
+    /// <summary>Seçili ve görünen satırlar. Aramanın gizlediği bir dosya hiçbir işleme katılmaz.</summary>
+    private List<Row> Selected() => [.. Files.SelectedItems.Cast<Row>().Where(Files.Items.Contains)];
+
+    private void OpenMenu(object sender, ContextMenuEventArgs e)
+    {
+        var rows = Selected();
+        if (rows.Count == 0) { e.Handled = true; return; }
+        var menu = new ContextMenu();
+        void Add(string text, Func<Task> action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = text, IsEnabled = enabled };
+            item.Click += async (_, _) => await action();
+            menu.Items.Add(item);
+        }
+        void Copy(string text, string value) => Add(text, () =>
+        {
+            try { Clipboard.SetText(value); Say("Kopyalandı.", false); }
+            catch (System.Runtime.InteropServices.COMException) { Say("Pano şu an başka bir program tarafından kullanılıyor. Yeniden dene.", true); }
+            return Task.CompletedTask;
+        });
+        if (rows is [var one])
+        {
+            if (one.IsFolder || one.Entry.Url is not null || _place == _local) Add("Aç", () => ActivateAsync(one.Entry));
+            if (_place == _local && _place.History.Current.Length > 0) Add("Windows Gezgini'nde göster", () => { Shell.ShowInExplorer(one.Key); return Task.CompletedTask; });
+            if (one.Entry.Url is { } url) Copy("Adresi kopyala", url);
+            else if (_place != _pages) Copy("Yolu kopyala", one.Key);
+        }
+        if (_place == _local) Add("R2'ye yükle", UploadSelectedAsync, UploadButton.IsEnabled);
+        if (_place == _r2) Add("Sil", DeleteAsync, DeleteButton.IsEnabled);
+        if (menu.Items.Count == 0) { e.Handled = true; return; }
+        Files.ContextMenu = menu;
+    }
+
     private void PickPlace() => _place = TabLocal.IsChecked == true ? _local : TabPages.IsChecked == true ? _pages : _r2;
 
     private async void SwitchSource(object sender, RoutedEventArgs e)
@@ -113,10 +253,17 @@ public partial class FilesView : UserControl
         var id = ++_load;
         var place = _place;
         var path = place.History.Current;
+        // Üst klasöre ya da geri dönünce, çıkılan klasör seçili gelir.
+        var from = _shownFolder;
+        if (from != (place, path)) Filter.Clear();
+        _shownFolder = (place, path);
+        ShowShortcuts();
+        ShowSort();
         var ready = place == _local || (place == _r2 ? _state.FilesReady : _state.PagesReady);
         Empty.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         FillPicker();
         ListCard.Visibility = Actions.Visibility = Crumbs.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        FilterBox.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         AddressBar.Visibility = place == _local || _state.HasAccount ? Visibility.Visible : Visibility.Collapsed;
         DeleteButton.Visibility = place == _r2 ? Visibility.Visible : Visibility.Collapsed;
         UploadButton.Visibility = place == _pages ? Visibility.Collapsed : Visibility.Visible;
@@ -136,6 +283,13 @@ public partial class FilesView : UserControl
             MoreButton.Visibility = _next is null ? Visibility.Collapsed : Visibility.Visible;
             ListMessage.Text = _rows.Count > 0 ? "" : place == _r2 ? "Burada henüz dosya yok.\nYüklemek için dosya ya da klasörleri buraya sürükle."
                 : place == _pages ? "Bu projede henüz yayın yok." : "Bu klasör boş.";
+            if (Rows.Filter is not null) OnFilter(this, null!);
+            if (!append && from.Place == place && _rows.FirstOrDefault(r => r.IsFolder && string.Equals(r.Key, ChildOf(place, path, from.Path), StringComparison.Ordinal)) is { } back)
+            {
+                Files.SelectedItem = back;
+                if (Files.IsKeyboardFocusWithin) FocusList(); else Files.ScrollIntoView(back);
+            }
+            UpdateButtons();
             if (place == _pages && _work is null)
                 Say(path.Length == 0 ? "Cloudflare yayındaki dosyaların listesini vermiyor. Yalnızca CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılan yayınların içine girilebilir."
                     : "CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Dosyalar tarayıcıda açılır; Worker sitelerinde yalnızca şu an yayında olan sürümün dosyaları açılabilir.", false);
@@ -147,13 +301,23 @@ public partial class FilesView : UserControl
         }
     }
 
+    /// <summary>"from" yolunun, "folder" içindeki üst klasörü; içinde değilse null.</summary>
+    private static string? ChildOf(Place place, string folder, string from)
+    {
+        for (string? p = from; p is not null; p = place.Source.Parent(p)) if (place.Source.Parent(p) == folder) return p;
+        return null;
+    }
+
     private void UpdateButtons()
     {
+        var selected = Selected();
+        var size = selected.Sum(r => r.Entry.Size ?? 0);
+        CountText.Text = _rows.Count == 0 ? "" : $"{Files.Items.Count:N0} öğe" + (_next is not null ? " (devamı var)" : "") + (selected.Count > 0 ? $", {selected.Count:N0} seçili" + (size > 0 ? $" ({Format.Size(size)})" : "") : "");
         BackButton.IsEnabled = _place.History.CanBack;
         ForwardButton.IsEnabled = _place.History.CanForward;
         UpButton.IsEnabled = _place.Source.Parent(_place.History.Current) is not null;
-        DeleteButton.IsEnabled = _work is null && Files.SelectedItems.Count > 0;
-        UploadButton.IsEnabled = _work is null && (_place != _local || (Files.SelectedItems.Count > 0 && _place.History.Current.Length > 0 && _state.FilesReady));
+        DeleteButton.IsEnabled = _work is null && selected.Count > 0;
+        UploadButton.IsEnabled = _work is null && (_place != _local || (selected.Count > 0 && _place.History.Current.Length > 0 && _state.FilesReady));
     }
 
     private void BuildCrumbs()
@@ -220,6 +384,8 @@ public partial class FilesView : UserControl
     private async void OnKey(object sender, KeyEventArgs e)
     {
         if (Address.IsKeyboardFocused) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Filter.Focus(); Filter.SelectAll(); return; }
+        if (Filter.IsKeyboardFocused) return;
         var alt = Keyboard.Modifiers == ModifierKeys.Alt;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         Func<Task>? action = key switch
@@ -228,7 +394,7 @@ public partial class FilesView : UserControl
             Key.Right when alt => () => StepAsync(false),
             Key.Up when alt => UpAsync,
             Key.Back => UpAsync,
-            Key.F5 => () => LoadAsync(),
+            Key.F5 => RefreshAsync,
             Key.Delete when _place == _r2 && Files.IsKeyboardFocusWithin => DeleteAsync,
             Key.Enter when Files.IsKeyboardFocusWithin && Files.SelectedItem is Row row => () => ActivateAsync(row.Entry),
             Key.L when Keyboard.Modifiers == ModifierKeys.Control => () => { ShowAddress(true); return Task.CompletedTask; },
@@ -287,16 +453,18 @@ public partial class FilesView : UserControl
 
     private async void Pick(object sender, RoutedEventArgs e)
     {
-        if (_place == _local)
-        {
-            var rows = Files.SelectedItems.Cast<Row>().ToList();
-            var target = _state.Settings.Bucket + (Prefix.Length > 0 ? "/" + Prefix.TrimEnd('/') : "");
-            if (rows.Count > 0 && ConfirmWindow.Ask("R2'ye yüklensin mi?", $"Seçtiklerin \"{target}\" içine yüklenir. Başka bir klasöre yüklemek için önce R2 sekmesinde o klasörü aç.", "Yükle", [.. rows.Select(r => r.Name)]))
-                await UploadAsync([.. rows.Select(r => r.Key)]);
-            return;
-        }
+        if (_place == _local) { await UploadSelectedAsync(); return; }
         var dialog = new OpenFileDialog { Multiselect = true, Title = "R2'ye yüklenecek dosyalar" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await UploadAsync(dialog.FileNames);
+    }
+
+
+    private async Task UploadSelectedAsync()
+    {
+        var rows = Selected();
+        var target = _state.Settings.Bucket + (Prefix.Length > 0 ? "/" + Prefix.TrimEnd('/') : "");
+        if (rows.Count > 0 && ConfirmWindow.Ask("R2'ye yüklensin mi?", $"Seçtiklerin \"{target}\" içine yüklenir. Başka bir klasöre yüklemek için önce R2 sekmesinde o klasörü aç.", "Yükle", [.. rows.Select(r => r.Name)]))
+            await UploadAsync([.. rows.Select(r => r.Key)]);
     }
 
     internal Task UploadAsync(string[] paths) => RunAsync("Yükleme", async (r2, ct) =>
@@ -340,7 +508,7 @@ public partial class FilesView : UserControl
 
     internal Task DeleteAsync()
     {
-        var rows = Files.SelectedItems.Cast<Row>().ToList();
+        var rows = Selected();
         return rows.Count == 0 || _place != _r2 ? Task.CompletedTask : RunAsync("Silme", async (r2, ct) =>
         {
             Say("Silinecekler listeleniyor…", false);
@@ -397,7 +565,12 @@ public partial class FilesView : UserControl
     }
 
     private void OnSelection(object sender, SelectionChangedEventArgs e) => UpdateButtons();
-    private async void Refresh(object sender, RoutedEventArgs e) { Say("", false); await Task.WhenAll(LoadAsync(), _state.LoadCatalogAsync()); }
+    private async void Refresh(object sender, RoutedEventArgs e) => await RefreshAsync();
+    private async Task RefreshAsync()
+    {
+        if (_work is null) Say("", false);
+        await Task.WhenAll(LoadAsync(), LoadShortcutsAsync(), _state.LoadCatalogAsync());
+    }
     private async void Back(object sender, RoutedEventArgs e) => await StepAsync(true);
     private async void Forward(object sender, RoutedEventArgs e) => await StepAsync(false);
     private async void Up(object sender, RoutedEventArgs e) => await UpAsync();

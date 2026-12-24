@@ -20,6 +20,7 @@ public class DropTests
         using var server = new FakeServer();
         try
         {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             var app = new App();
             app.InitializeComponent();
             App.ApplyPalette(app.Resources);
@@ -48,11 +49,37 @@ public class DropTests
             Answer("Yes"); Drop(view, file);
             Pump(() => Status(view) == "1 dosya yüklendi.");
             Assert.AreEqual("iki", System.Text.Encoding.UTF8.GetString(server.Objects["yeni dosya.txt"]));
+
+            // Aramanın gizlediği dosya, önceden seçilmiş olsa bile silinmez.
+            server.Objects["gizli.txt"] = [1];
+            Click(view, "RefreshButton");
+            var files = (ListView)view.FindName("Files");
+            Pump(() => files.Items.Count == 3);
+            files.SelectAll();
+            ((TextBox)view.FindName("Filter")).Text = "YENİ";
+            Assert.AreEqual(1, files.Items.Count);
+            Answer("Yes"); Click(view, "DeleteButton");
+            Pump(() => Status(view) == "1 dosya silindi.");
+            CollectionAssert.AreEquivalent(new[] { "gizli.txt", "resimler/alt/ş.png" }, server.Objects.Keys.ToArray());
+
+            // Kısayola basınca o klasör açılır, üst klasöre çıkınca gelinen klasör seçilir.
+            ((RadioButton)view.FindName("TabLocal")).IsChecked = true;
+            var list = (ItemsControl)view.FindName("ShortcutList");
+            Pump(() => list.Items.OfType<Shortcut>().Any(s => s.Name == "Masaüstü"));
+            Assert.IsTrue(list.Items.OfType<Shortcut>().Any(s => s.Path == @"C:\"));
+            var address = (TextBox)view.FindName("Address");
+            address.Text = Path.Combine(dir, "resimler");
+            address.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(view)!, 0, System.Windows.Input.Key.Enter) { RoutedEvent = UIElement.KeyDownEvent });
+            Pump(() => files.Items.Count == 1);
+            Click(view, "UpButton");
+            Pump(() => files.SelectedItem is not null);
+            StringAssert.Contains(files.SelectedItem.ToString()!, "resimler");
             window.Close();
         }
         finally { Directory.Delete(dir, true); }
     }
 
+    private static void Click(FilesView view, string name) => ((Button)view.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     private static string Status(FilesView view) => ((TextBlock)view.FindName("Status")).Text;
 
     private static void Drop(UIElement target, params string[] paths)

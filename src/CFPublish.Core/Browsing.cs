@@ -62,8 +62,7 @@ public sealed class LocalSource : IBrowseSource
     public Task<BrowsePage> ListAsync(string path, string? continuation, CancellationToken ct) => Task.Run(() =>
     {
         if (path.Length == 0)
-            return new BrowsePage([.. DriveInfo.GetDrives().Where(d => d.IsReady).Select(d =>
-                new BrowseEntry(d.VolumeLabel.Length > 0 ? $"{d.VolumeLabel} ({d.Name.TrimEnd('\\')})" : d.Name.TrimEnd('\\'), d.Name, true, null, null))]);
+            return new BrowsePage([.. DriveInfo.GetDrives().Select(Drive).OfType<BrowseEntry>()]);
         var dir = new DirectoryInfo(path);
         if (!dir.Exists) throw new UserException($"Klasör bulunamadı: {path}");
         var entries = new List<BrowseEntry>();
@@ -79,6 +78,18 @@ public sealed class LocalSource : IBrowseSource
         catch (UnauthorizedAccessException ex) { throw new UserException("Bu klasörü açma iznin yok.", ex); }
         return new BrowsePage(BrowseOrder.Sort(entries));
     }, ct);
+
+    private static BrowseEntry? Drive(DriveInfo d)
+    {
+        try
+        {
+            if (!d.IsReady) return null;
+            var letter = d.Name.TrimEnd('\\');
+            return new(d.VolumeLabel.Length > 0 ? $"{d.VolumeLabel} ({letter})" : $"Yerel disk ({letter})", d.Name, true, null, null, $"{d.AvailableFreeSpace / 1073741824.0:N0} GB boş");
+        }
+        // Sürücü tam bu sırada çıkarılmış ya da kilitli olabilir.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     public string? Parent(string path) => path.Length == 0 ? null : Path.GetDirectoryName(path) ?? "";
 

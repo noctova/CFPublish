@@ -5,7 +5,7 @@
 Cloudflare Pages, statik Workers siteleri ve R2'yi Windows'tan yöneten masaüstü programı. Cloudflare'in resmî ürünü değildir.
 
 - **Yayınla:** Seçilen klasörü tek düğmeyle, zip'lemeden seçilen Pages projesine ya da statik dosyalı Worker'a yükler. Her sitenin klasörü ayrı hatırlanır. Yalnızca yeni ve değişmiş dosyalar gönderilir.
-- **Dosyalar:** Bilgisayar, R2 ve Site sekmelerinde klasör klasör gezinir (geri, ileri, üst klasör, adres yolu). Bucket ve site aynı ekrandan seçilir. R2 dosyalarını sürükle bırakla yükler, onay alarak siler.
+- **Dosyalar:** Bilgisayar, R2 ve Site sekmelerinde klasör klasör gezinir. Masaüstü, İndirilenler, sürücüler ve site klasörleri için kısayollar, klasör içinde arama (Ctrl+F), sütuna göre sıralama ve sağ tık menüsü vardır. Bucket ve site aynı ekrandan seçilir. R2 dosyalarını sürükle bırakla yükler, onay alarak siler.
 - **Ayarlar:** API anahtarı, hesap ve R2 veri bölgesi.
 
 ## Kurulum
@@ -15,7 +15,7 @@ Cloudflare Pages, statik Workers siteleri ve R2'yi Windows'tan yöneten masaüst
 ### İlk ayar
 
 1. Cloudflare panelinde özel bir hesap API anahtarı (Account API Token) oluştur. İzinleri: **Account · Cloudflare Pages · Edit**, **Account · Workers Scripts · Edit** ve **Account · Workers R2 Storage · Edit**. Worker siten yoksa Workers Scripts iznini ekleme; bu izin hesaptaki bütün Worker'ları değiştirebilir.
-2. CFPublish'te **Ayarlar**'ı aç, anahtarı ve Hesap Kimliği'ni (Account ID) gir, **Kaydet ve bağlan**'e bas.
+2. CFPublish'te **Ayarlar**'ı aç, anahtarı ve Hesap Kimliği'ni (Account ID) gir, **Kaydet ve bağlan**'a bas.
 3. **Yayınla** ekranında siteni ve klasörünü, **Dosyalar** ekranında bucket'ını seç.
 
 Site ve bucket Cloudflare'de önceden oluşturulmuş olmalı.

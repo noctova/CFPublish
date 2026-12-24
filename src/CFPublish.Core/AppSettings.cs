@@ -40,6 +40,12 @@ public sealed class AppSettings
         (SiteKind, ProjectName) = (kind, name);
     }
 
+    /// <summary>Bu hesapta klasörü bilinen siteler; seçili olan başta.</summary>
+    public IReadOnlyList<(string Name, string Folder)> SiteFolders() =>
+        [.. new[] { (Name: ProjectName.Length > 0 ? ProjectName : "Site", Folder: SiteFolder) }
+            .Concat(OtherSites.Where(o => o.Key.StartsWith(AccountId + "/", StringComparison.Ordinal)).OrderBy(o => o.Key, StringComparer.Ordinal).Select(o => (Name: o.Key[(o.Key.LastIndexOf('/') + 1)..], o.Value.Folder)))
+            .Where(s => s.Folder.Length > 0)];
+
     /// <summary>Aynı klasörü kullanan başka bir sitenin adı.</summary>
     public string? FolderAlsoUsedBy(string folder) => OtherSites
         .Where(o => o.Key.StartsWith(AccountId + "/", StringComparison.Ordinal) && o.Value.Folder.Length > 0

@@ -1,4 +1,4 @@
-<UserControl x:Class="CFPublish.Views.FilesView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<UserControl x:Class="CFPublish.Views.FilesView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="clr-namespace:CFPublish"
              AllowDrop="True" PreviewKeyDown="OnKey" PreviewMouseDown="OnMouse" DragEnter="OnDragOver" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop" Background="Transparent">
   <Grid Margin="34,28,34,24">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -20,6 +20,10 @@
       <Button x:Name="UpButton" Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="Üst klasör (Alt+Yukarı)" AutomationProperties.Name="Üst klasör" Click="Up"/>
       <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Yenile (F5)" AutomationProperties.Name="Yenile" Click="Refresh"/>
       <ComboBox x:Name="Picker" MinWidth="220" MaxWidth="420" Margin="8,0,0,0" SelectionChanged="PickItem"/>
+      <Grid x:Name="FilterBox" DockPanel.Dock="Right" Width="210" Margin="8,0,0,0">
+        <TextBox x:Name="Filter" VerticalContentAlignment="Center" TextChanged="OnFilter" PreviewKeyDown="FilterKey" AutomationProperties.Name="Bu klasörde ara" ToolTip="Bu klasörde ara (Ctrl+F)"/>
+        <TextBlock x:Name="FilterHint" Text="Bu klasörde ara" Style="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="13,0,0,0" TextWrapping="NoWrap"/>
+      </Grid>
       <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Margin="8,0,0,0" MinHeight="36" MouseLeftButtonDown="EditAddress">
         <Grid>
           <WrapPanel x:Name="Crumbs" Margin="10,5" VerticalAlignment="Center"/>
@@ -36,9 +40,41 @@
       </StackPanel>
     </Border>
 
-    <Border x:Name="ListCard" Grid.Row="2" Style="{StaticResource Card}" Padding="6">
+    <Grid Grid.Row="2">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <ScrollViewer x:Name="Sidebar" Width="216" Margin="0,0,12,0" VerticalScrollBarVisibility="Auto" Focusable="False">
+      <ItemsControl x:Name="ShortcutList" Focusable="False" AutomationProperties.Name="Kısayollar">
+        <ItemsControl.Resources>
+          <DataTemplate DataType="{x:Type app:ShortcutHeader}"><TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="NoWrap" Margin="12,12,0,4">
+            <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Muted}"><Style.Triggers>
+              <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="dar"><Setter Property="Visibility" Value="Hidden"/></DataTrigger>
+            </Style.Triggers></Style></TextBlock.Style>
+          </TextBlock></DataTemplate>
+          <DataTemplate DataType="{x:Type app:Shortcut}">
+            <Button Click="OpenShortcut" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Name}">
+              <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Secondary}">
+                <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="12,8"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/>
+                <Style.Triggers><DataTrigger Binding="{Binding IsCurrent}" Value="True"><Setter Property="Background" Value="{DynamicResource ButtonBg}"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger></Style.Triggers>
+              </Style></Button.Style>
+              <DockPanel>
+                <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Width="28" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              </DockPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.Resources>
+      </ItemsControl>
+    </ScrollViewer>
+    <Border x:Name="ListCard" Grid.Column="1" Style="{StaticResource Card}" Padding="6">
       <Grid>
-        <ListView x:Name="Files" FocusVisualStyle="{x:Null}" BorderThickness="0" Background="Transparent" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <Grid x:Name="Headers" Margin="19,4,15,4">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="90"/><ColumnDefinition Width="190"/></Grid.ColumnDefinitions>
+          <Button x:Name="SortName" Grid.Column="1" Style="{StaticResource Link}" HorizontalAlignment="Left" Click="Sort"/>
+          <Button x:Name="SortSize" Grid.Column="2" Style="{StaticResource Link}" HorizontalAlignment="Right" Click="Sort"/>
+          <Button x:Name="SortDate" Grid.Column="3" Style="{StaticResource Link}" HorizontalAlignment="Right" Click="Sort"/>
+        </Grid>
+        <ListView x:Name="Files" Grid.Row="1" TextSearch.TextPath="Name" ContextMenuOpening="OpenMenu" FocusVisualStyle="{x:Null}" BorderThickness="0" Background="Transparent" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
                   SelectionChanged="OnSelection" MouseDoubleClick="OnDoubleClick" AutomationProperties.Name="Dosya listesi">
           <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
@@ -46,7 +82,7 @@
           </Style></ListView.ItemContainerStyle>
           <ListView.ItemTemplate><DataTemplate>
             <Grid Margin="4,3">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="90"/><ColumnDefinition Width="Auto" MinWidth="150"/></Grid.ColumnDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="90"/><ColumnDefinition Width="190"/></Grid.ColumnDefinitions>
               <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="1" Style="{StaticResource Text}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding Name}"/>
               <TextBlock Grid.Column="2" Style="{StaticResource Muted}" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -54,12 +90,13 @@
             </Grid>
           </DataTemplate></ListView.ItemTemplate>
         </ListView>
-        <TextBlock x:Name="ListMessage" Style="{StaticResource Muted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" MaxWidth="440" IsHitTestVisible="False"/>
-        <Border x:Name="DropHint" Background="{DynamicResource Accent}" CornerRadius="7" Visibility="Collapsed" IsHitTestVisible="False">
+        <TextBlock x:Name="ListMessage" Grid.Row="1" Style="{StaticResource Muted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" MaxWidth="440" IsHitTestVisible="False"/>
+        <Border x:Name="DropHint" Grid.RowSpan="2" Background="{DynamicResource Accent}" CornerRadius="7" Visibility="Collapsed" IsHitTestVisible="False">
           <TextBlock x:Name="DropText" Foreground="{DynamicResource OnAccent}" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="24"/>
         </Border>
       </Grid>
     </Border>
+    </Grid>
 
     <StackPanel Grid.Row="3" Margin="2,12,0,0">
       <DockPanel x:Name="Work" Visibility="Collapsed">
@@ -68,6 +105,7 @@
       </DockPanel>
       <DockPanel Margin="0,6,0,0">
         <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Daha fazla göster" Visibility="Collapsed" Click="More"/>
+        <TextBlock x:Name="CountText" DockPanel.Dock="Right" Style="{StaticResource Muted}" Margin="16,0,0,0"/>
         <TextBlock x:Name="Status" Style="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </StackPanel>
