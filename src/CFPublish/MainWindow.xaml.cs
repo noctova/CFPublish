@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using CFPublish.Views;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -18,7 +19,7 @@ public partial class MainWindow : Window
         _publish = new PublishView(state, ShowSettings);
         _files = new FilesView(state, ShowSettings);
         _settings = new SettingsView(state);
-        VersionText.Text = "Sürüm " + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+        VersionText.Text = T("Sürüm ", "Version ") + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         FitToScreen();
         Loaded += async (_, _) => await state.LoadCatalogAsync();
         (state.PagesReady ? NavPublish : state.FilesReady ? NavFiles : NavSettings).IsChecked = true;
@@ -36,6 +37,23 @@ public partial class MainWindow : Window
         Top = area.Top + (area.Height - Height) / 2;
     }
 
+    /// <summary>Dil değişince pencereyi yeni dille, aynı yerde ve Ayarlar ekranında yeniden açar.</summary>
+    internal void Reopen()
+    {
+        _state.Retire();
+        var next = new MainWindow(AppState.Create());
+        if (WindowState == WindowState.Normal) (next.Left, next.Top, next.Width, next.Height) = (Left, Top, Width, Height);
+        next.WindowState = WindowState;
+        next._settings.TakeOver(_settings);
+        next.ShowSettings();
+        Application.Current.MainWindow = next;
+        next.Show();
+        Close();
+    }
+
+    /// <summary>Süren iş; Gezgin'e kopyalama da sayılır.</summary>
+    internal static string? WorkOf(AppState state) => state.BusyWith ?? (ShellDrag.Running > 0 ? T("Windows Gezgini'ne kopyalama", "Copying to File Explorer") : null);
+
     public void ShowSettings() => NavSettings.IsChecked = true;
 
     private void Navigate(object sender, RoutedEventArgs e) =>
@@ -43,7 +61,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if ((_state.BusyWith ?? (ShellDrag.Running > 0 ? "Windows Gezgini'ne kopyalama" : null)) is { } work && !ConfirmWindow.Ask("Program kapatılsın mı?", $"{work} sürüyor. Şimdi kapatırsan yarıda kalır.", "Kapat", danger: true, owner: this)) e.Cancel = true;
+        if (WorkOf(_state) is { } work && !ConfirmWindow.Ask(T("Program kapatılsın mı?", "Close the program?"), T($"{work} sürüyor. Şimdi kapatırsan yarıda kalır.", $"{work} is in progress. If you close now, it will be left unfinished."), T("Kapat", "Close"), danger: true, owner: this)) e.Cancel = true;
         base.OnClosing(e);
     }
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -36,15 +37,15 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
             var workerName = CloudflareApi.Text(workers[i], "name");
             string? blocked;
             try { blocked = Problem(await api.GetAsync($"/accounts/{api.AccountId}/workers/workers/{Uri.EscapeDataString(workerName)}/versions/latest", token)); }
-            catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { blocked = "henüz yayını yok"; }
+            catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { blocked = T("henüz yayını yok", "has no deployment yet"); }
             targets[i] = new(SiteTarget.Worker, workerName, Domain(workers[i]), blocked);
         });
         return targets;
     }
 
     private static string? Problem(JsonElement version) =>
-        CloudflareApi.Text(version, "main_module").Length > 0 ? "kod içeriyor, yayınlanamaz"
-        : !version.TryGetProperty("assets", out var a) || a.ValueKind != JsonValueKind.Object ? "statik dosyası yok" : null;
+        CloudflareApi.Text(version, "main_module").Length > 0 ? T("kod içeriyor, yayınlanamaz", "contains code")
+        : !version.TryGetProperty("assets", out var a) || a.ValueKind != JsonValueKind.Object ? T("statik dosyası yok", "has no static files") : null;
 
     private static string? Domain(JsonElement worker) =>
         worker.TryGetProperty("references", out var r) && r.ValueKind == JsonValueKind.Object && r.TryGetProperty("domains", out var d) && d.ValueKind == JsonValueKind.Array
@@ -53,15 +54,15 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
     public async Task<PublishResult> PublishAsync(SiteScan scan, IProgress<PublishProgress> progress, CancellationToken ct)
     {
         PagesPublisher.CheckFiles(scan);
-        progress.Report(new(PublishStage.Preparing, "Worker denetleniyor", 0));
+        progress.Report(new(PublishStage.Preparing, T("Worker denetleniyor", "Checking the Worker"), 0));
         var worker = await api.GetAsync(Worker, ct);
         var live = await LiveVersionAsync(ct);
-        if (Problem(live) is { } problem) throw new UserException($"\"{name}\" Worker'ına statik site yayınlanamaz: {problem}. Hiçbir şey değiştirilmedi.");
-        if (OtherModules(live).Any()) throw new UserException($"\"{name}\" Worker'ı kod içeriyor. Üzerine statik site yayınlanmadı.");
+        if (Problem(live) is { } problem) throw new UserException(T($"\"{name}\" Worker'ına statik site yayınlanamaz: {problem}. Hiçbir şey değiştirilmedi.", $"A static site can't be published to the Worker \"{name}\" because it {problem}. Nothing was changed."));
+        if (OtherModules(live).Any()) throw new UserException(T($"\"{name}\" Worker'ı kod içeriyor. Üzerine statik site yayınlanmadı.", $"The Worker \"{name}\" contains code. The static site was not published over it."));
         // Yeni sürüm "en son" sürümden türetilir. O sürüm canlıdan farklı ayarlar taşıyorsa bunlar istemeden yayına çıkardı.
         var latest = await api.GetAsync(Worker + "/versions/latest?include=modules", ct);
         if (Differences(live, latest) is { Count: > 0 } pending)
-            throw new UserException($"\"{name}\" Worker'ında henüz yayına alınmamış ayar değişiklikleri var ({string.Join(", ", pending)}). Önce Cloudflare panelinden o sürümü yayına al ya da canlı sürümü yeniden yayınla.");
+            throw new UserException(T($"\"{name}\" Worker'ında henüz yayına alınmamış ayar değişiklikleri var ({string.Join(", ", pending)}). Önce Cloudflare panelinden o sürümü yayına al ya da canlı sürümü yeniden yayınla.", $"The Worker \"{name}\" has settings changes that haven't been deployed yet ({string.Join(", ", pending)}). First deploy that version in the Cloudflare dashboard, or redeploy the live version."));
 
         var assets = await PagesPublisher.HashAllAsync(scan, progress, ct);
         var byHash = assets.GroupBy(a => a.Hash).ToDictionary(g => g.Key, g => g.First());
@@ -98,9 +99,9 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
             Interlocked.Add(ref uploaded, bucket.Count);
             Report();
         });
-        if (string.IsNullOrEmpty(completion)) throw new UserException("Cloudflare dosyaların tamamlandığını bildirmedi. Canlı site değişmedi; yeniden dene.");
+        if (string.IsNullOrEmpty(completion)) throw new UserException(T("Cloudflare dosyaların tamamlandığını bildirmedi. Canlı site değişmedi; yeniden dene.", "Cloudflare didn't confirm that all files arrived. The live site hasn't changed; try again."));
 
-        progress.Report(new(PublishStage.Uploading, "Yeni sürüm hazırlanıyor", 0.92));
+        progress.Report(new(PublishStage.Uploading, T("Yeni sürüm hazırlanıyor", "Preparing the new version"), 0.92));
         var patch = new JsonObject { ["annotations"] = new JsonObject { ["workers/message"] = "CFPublish" } };
         var newAssets = new JsonObject { ["jwt"] = completion };
         if (AssetConfig(live) is { ValueKind: JsonValueKind.Object } config) newAssets["config"] = JsonNode.Parse(config.GetRawText());
@@ -112,31 +113,31 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
 
         var check = await api.GetAsync(Worker + "/versions/latest?include=modules", ct);
         if (versionId.Length == 0 || CloudflareApi.Text(check, "id") != versionId)
-            throw new UserException("Bu sırada Worker'da başka bir sürüm oluşturuldu. Canlı site değiştirilmedi; yeniden dene.");
+            throw new UserException(T("Bu sırada Worker'da başka bir sürüm oluşturuldu. Canlı site değiştirilmedi; yeniden dene.", "Another version of the Worker was created in the meantime. The live site wasn't changed; try again."));
         if (Differences(live, check, exceptAddressRules: true) is { Count: > 0 } changed)
-            throw new UserException($"Yeni sürümün ayarları canlı sürümle aynı çıkmadı ({string.Join(", ", changed)}). Güvenlik için yayına alınmadı, canlı site değişmedi.");
+            throw new UserException(T($"Yeni sürümün ayarları canlı sürümle aynı çıkmadı ({string.Join(", ", changed)}). Güvenlik için yayına alınmadı, canlı site değişmedi.", $"The new version's settings don't match the live version ({string.Join(", ", changed)}). To be safe it was not put live, and the live site hasn't changed."));
 
         ct.ThrowIfCancellationRequested();
         // Buradan sonrası canlı siteyi değiştirir, bu yüzden iptal edilmez.
-        progress.Report(new(PublishStage.Deploying, "Site yayına alınıyor", 0.96));
+        progress.Report(new(PublishStage.Deploying, T("Site yayına alınıyor", "Putting the site live"), 0.96));
         var deployment = await Retry.RunAsync(3, () => api.SendJsonAsync(HttpMethod.Post, Script + "/deployments", new
         {
             strategy = "percentage",
             versions = new[] { new { version_id = versionId, percentage = 100 } },
         }, CancellationToken.None), CancellationToken.None);
-        progress.Report(new(PublishStage.Done, "Tamamlandı", 1));
+        progress.Report(new(PublishStage.Done, T("Tamamlandı", "Done"), 1));
         return new(CloudflareApi.Text(deployment, "id"), Domain(worker) is { } domain ? "https://" + domain : "", scan.Files.Count, uploaded, true);
 
         void Report() => progress.Report(new(PublishStage.Uploading,
-            missing == 0 ? "Yeni ya da değişmiş dosya yok" : $"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing} dosya)",
+            missing == 0 ? T("Yeni ya da değişmiş dosya yok", "No new or changed files") : T($"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing} dosya)", $"Uploading ({Volatile.Read(ref uploaded)}/{missing} files)"),
             0.15 + 0.75 * Math.Clamp((double)Interlocked.Read(ref sent) / total, 0, 1)));
     }
 
     private async Task<JsonElement> LiveVersionAsync(CancellationToken ct)
     {
         var versions = (await DeploymentsAsync(1, ct)).Select(d => d.GetProperty("versions").EnumerateArray().ToList()).FirstOrDefault();
-        if (versions is null) throw new UserException($"\"{name}\" Worker'ının canlı bir yayını yok. İlk yayını Cloudflare panelinden yap.");
-        if (versions.Count != 1) throw new UserException($"\"{name}\" Worker'ında kademeli bir yayın sürüyor. Cloudflare panelinden tamamlanınca yeniden dene.");
+        if (versions is null) throw new UserException(T($"\"{name}\" Worker'ının canlı bir yayını yok. İlk yayını Cloudflare panelinden yap.", $"The Worker \"{name}\" has no live deployment. Make the first deployment in the Cloudflare dashboard."));
+        if (versions.Count != 1) throw new UserException(T($"\"{name}\" Worker'ında kademeli bir yayın sürüyor. Cloudflare panelinden tamamlanınca yeniden dene.", $"A gradual deployment is in progress on the Worker \"{name}\". Finish it in the Cloudflare dashboard, then try again."));
         return await api.GetAsync($"{Worker}/versions/{Uri.EscapeDataString(CloudflareApi.Text(versions[0], "version_id"))}?include=modules", ct);
     }
 

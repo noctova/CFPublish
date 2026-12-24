@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CFPublish.Core;
 using Microsoft.Win32;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -13,8 +14,9 @@ internal static class Installer
     private static string StartLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "CFPublish.lnk");
     private static string DesktopLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CFPublish.lnk");
 
-    /// <summary>İndirilen dosyanın adı "CFPublish-Kurulum.exe"; kurulan kopyanınki "CFPublish.exe".</summary>
-    public static bool IsSetupFile => Path.GetFileName(Environment.ProcessPath ?? "").Contains("Kurulum", StringComparison.OrdinalIgnoreCase);
+    /// <summary>İndirilen dosyanın adı "CFPublish-Kurulum.exe" ya da "CFPublish-Setup.exe"; kurulan kopyanınki "CFPublish.exe".</summary>
+    public static bool IsSetupFile => Path.GetFileName(Environment.ProcessPath ?? "") is var name
+        && (name.Contains("Kurulum", StringComparison.OrdinalIgnoreCase) || name.Contains("Setup", StringComparison.OrdinalIgnoreCase));
 
     public static void CopyProgram()
     {
@@ -44,12 +46,12 @@ internal static class Installer
 
     public static void UninstallInteractive()
     {
-        var (ok, wipe) = ConfirmWindow.AskWithOption("CFPublish kaldırılsın mı?", "Program ve kısayolları bu bilgisayardan kaldırılır. Cloudflare'deki siten ve dosyaların etkilenmez.",
-            "Kaldır", "Ayarlarımı ve kayıtlı API anahtarımı da sil");
+        var (ok, wipe) = ConfirmWindow.AskWithOption(T("CFPublish kaldırılsın mı?", "Uninstall CFPublish?"), T("Program ve kısayolları bu bilgisayardan kaldırılır. Cloudflare'deki siten ve dosyaların etkilenmez.", "The program and its shortcuts will be removed from this computer. Your site and files on Cloudflare won't be affected."),
+            T("Kaldır", "Uninstall"), T("Ayarlarımı ve kayıtlı API anahtarımı da sil", "Also delete my settings and saved API token"));
         if (!ok) return;
         if (Process.GetProcessesByName("CFPublish").Any(p => p.Id != Environment.ProcessId))
         {
-            ConfirmWindow.Info("CFPublish hâlâ açık", "Açık CFPublish penceresini kapatıp kaldırmayı yeniden başlat.");
+            ConfirmWindow.Info(T("CFPublish hâlâ açık", "CFPublish is still open"), T("Açık CFPublish penceresini kapatıp kaldırmayı yeniden başlat.", "Close the CFPublish window and start the uninstall again."));
             return;
         }
         File.Delete(StartLink);
@@ -75,7 +77,7 @@ internal static class Installer
         dynamic link = shell.CreateShortcut(path);
         link.TargetPath = Program;
         link.WorkingDirectory = Folder;
-        link.Description = "Cloudflare Pages ve R2 yöneticisi";
+        link.Description = T("Cloudflare Pages ve R2 yöneticisi", "Cloudflare Pages and R2 manager");
         link.Save();
     }
 }

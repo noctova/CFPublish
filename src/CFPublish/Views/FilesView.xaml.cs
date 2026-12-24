@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using CFPublish.Core;
 using Microsoft.Win32;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Views;
 
@@ -16,12 +17,12 @@ public partial class FilesView : UserControl
     /// <summary>Klasörler her zaman üstte kalır.</summary>
     private sealed class RowComparer(SortBy by, bool descending) : System.Collections.IComparer
     {
-        private static readonly System.Globalization.CompareInfo Text = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
+        private readonly System.Globalization.CompareInfo _text = Culture.CompareInfo;
         public int Compare(object? x, object? y)
         {
             var (a, b) = ((FileRow)x!, (FileRow)y!);
             if (a.IsFolder != b.IsFolder) return a.IsFolder ? -1 : 1;
-            var names = Text.Compare(a.Name, b.Name, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
+            var names = _text.Compare(a.Name, b.Name, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
             var order = by switch { SortBy.Size => Nullable.Compare(a.Entry.Size, b.Entry.Size), SortBy.Date => Nullable.Compare(a.Entry.Date, b.Entry.Date), _ => names };
             return order == 0 ? names : descending ? -order : order;
         }
@@ -109,8 +110,8 @@ public partial class FilesView : UserControl
         Picker.Visibility = _place == _local ? Visibility.Collapsed : Visibility.Visible;
         if (_place is null || _place == _local) return;
         var r2 = _place == _r2;
-        EmptyTitle.Text = !_state.HasAccount ? "Önce Cloudflare hesabını bağla" : r2 ? "Yukarıdan bir bucket seç" : "Yukarıdan bir site seç";
-        EmptyText.Text = !_state.HasAccount ? "API anahtarını ve Hesap Kimliği'ni ayarlardan bir kez gir." : r2 ? _state.BucketsNote : _state.SitesNote;
+        EmptyTitle.Text = !_state.HasAccount ? T("Önce Cloudflare hesabını bağla", "Connect your Cloudflare account first") : r2 ? T("Yukarıdan bir bucket seç", "Choose a bucket above") : T("Yukarıdan bir site seç", "Choose a site above");
+        EmptyText.Text = !_state.HasAccount ? T("API anahtarını ve Hesap Kimliği'ni ayarlardan bir kez gir.", "Enter the API token and Account ID once in Settings.") : r2 ? _state.BucketsNote : _state.SitesNote;
         EmptyButton.Visibility = _state.HasAccount ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -196,10 +197,10 @@ public partial class FilesView : UserControl
         var sortable = _place != _pages || _place.History.Current.Length > 0;
         Headers.Visibility = sortable ? Visibility.Visible : Visibility.Collapsed;
         Rows.CustomSort = sortable && _sort != SortBy.Default ? new RowComparer(_sort, _descending) : null;
-        foreach (var (button, by, text) in new[] { (SortName, SortBy.Name, "Ad"), (SortSize, SortBy.Size, "Boyut"), (SortDate, SortBy.Date, "Tarih") })
+        foreach (var (button, by, text) in new[] { (SortName, SortBy.Name, T("Ad", "Name")), (SortSize, SortBy.Size, T("Boyut", "Size")), (SortDate, SortBy.Date, T("Tarih", "Date")) })
         {
             button.Content = _sort == by ? $"{text} {(_descending ? "↓" : "↑")}" : text;
-            System.Windows.Automation.AutomationProperties.SetName(button, $"{text} sütununa göre sırala");
+            System.Windows.Automation.AutomationProperties.SetName(button, T($"{text} sütununa göre sırala", $"Sort by {text}"));
         }
     }
 
@@ -207,9 +208,9 @@ public partial class FilesView : UserControl
     {
         var text = Filter.Text.Trim();
         FilterHint.Visibility = Filter.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-        var compare = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
+        var compare = Culture.CompareInfo;
         Rows.Filter = text.Length == 0 ? null : r => compare.IndexOf(((FileRow)r).Name, text, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
-        if (_rows.Count > 0) ListMessage.Text = Files.Items.Count == 0 ? "Bu klasörde eşleşen öğe yok." : "";
+        if (_rows.Count > 0) ListMessage.Text = Files.Items.Count == 0 ? T("Bu klasörde eşleşen öğe yok.", "Nothing in this folder matches.") : "";
         UpdateButtons();
     }
 
@@ -244,20 +245,20 @@ public partial class FilesView : UserControl
         }
         void Copy(string text, string value) => Add(text, () =>
         {
-            try { Clipboard.SetText(value); Say("Kopyalandı.", false); }
-            catch (System.Runtime.InteropServices.COMException) { Say("Pano şu an başka bir program tarafından kullanılıyor. Yeniden dene.", true); }
+            try { Clipboard.SetText(value); Say(T("Kopyalandı.", "Copied."), false); }
+            catch (System.Runtime.InteropServices.COMException) { Say(T("Pano şu an başka bir program tarafından kullanılıyor. Yeniden dene.", "Another program is using the clipboard right now. Try again."), true); }
             return Task.CompletedTask;
         });
         if (rows is [var one])
         {
-            if (one.IsFolder || one.Entry.Url is not null || _place == _local) Add("Aç", () => ActivateAsync(one.Entry));
-            if (_place == _local && _place.History.Current.Length > 0) Add("Windows Gezgini'nde göster", () => { Shell.ShowInExplorer(one.Key); return Task.CompletedTask; });
-            if (one.Entry.Url is { } url) Copy("Adresi kopyala", url);
-            else if (_place != _pages) Copy("Yolu kopyala", one.Key);
+            if (one.IsFolder || one.Entry.Url is not null || _place == _local) Add(T("Aç", "Open"), () => ActivateAsync(one.Entry));
+            if (_place == _local && _place.History.Current.Length > 0) Add(T("Windows Gezgini'nde göster", "Show in File Explorer"), () => { Shell.ShowInExplorer(one.Key); return Task.CompletedTask; });
+            if (one.Entry.Url is { } url) Copy(T("Adresi kopyala", "Copy address"), url);
+            else if (_place != _pages) Copy(T("Yolu kopyala", "Copy path"), one.Key);
         }
-        if (_place == _local) Add("R2'ye yükle", UploadSelectedAsync, UploadButton.IsEnabled);
-        if (_place == _r2) Add("İndir", () => DownloadSelectedAsync(), DownloadButton.IsEnabled);
-        if (_place == _r2) Add("Sil", DeleteAsync, DeleteButton.IsEnabled);
+        if (_place == _local) Add(T("R2'ye yükle", "Upload to R2"), UploadSelectedAsync, UploadButton.IsEnabled);
+        if (_place == _r2) Add(T("İndir", "Download"), () => DownloadSelectedAsync(), DownloadButton.IsEnabled);
+        if (_place == _r2) Add(T("Sil", "Delete"), DeleteAsync, DeleteButton.IsEnabled);
         if (menu.Items.Count == 0) { e.Handled = true; return; }
         Files.ContextMenu = menu;
     }
@@ -292,10 +293,10 @@ public partial class FilesView : UserControl
         AddressBar.Visibility = place == _local || _state.HasAccount ? Visibility.Visible : Visibility.Collapsed;
         DeleteButton.Visibility = place == _r2 ? Visibility.Visible : Visibility.Collapsed;
         UploadButton.Visibility = place == _pages ? Visibility.Collapsed : Visibility.Visible;
-        UploadButton.Content = place == _local ? "R2'ye yükle" : "Dosya yükle";
+        UploadButton.Content = place == _local ? T("R2'ye yükle", "Upload to R2") : T("Dosya yükle", "Upload");
         Address.Visibility = Visibility.Collapsed;
         MoreButton.Visibility = Visibility.Collapsed;
-        if (!append) { _rows.Clear(); _next = null; ListMessage.Text = "Yükleniyor…"; }
+        if (!append) { _rows.Clear(); _next = null; ListMessage.Text = T("Yükleniyor…", "Loading…"); }
         UpdateButtons();
         if (!ready) return;
         BuildCrumbs();
@@ -306,8 +307,8 @@ public partial class FilesView : UserControl
             foreach (var entry in page.Entries) _rows.Add(new(entry));
             _next = page.Next;
             MoreButton.Visibility = _next is null ? Visibility.Collapsed : Visibility.Visible;
-            ListMessage.Text = _rows.Count > 0 ? "" : place == _r2 ? "Burada henüz dosya yok.\nYüklemek için dosya ya da klasörleri buraya sürükle."
-                : place == _pages ? "Bu projede henüz yayın yok." : "Bu klasör boş.";
+            ListMessage.Text = _rows.Count > 0 ? "" : place == _r2 ? T("Burada henüz dosya yok.\nYüklemek için dosya ya da klasörleri buraya sürükle.", "No files here yet.\nDrag files or folders here to upload them.")
+                : place == _pages ? T("Bu projede henüz yayın yok.", "This project has no deployments yet.") : T("Bu klasör boş.", "This folder is empty.");
             if (Rows.Filter is not null) OnFilter(this, null!);
             if (!append && from.Place == place && _rows.FirstOrDefault(r => r.IsFolder && string.Equals(r.Key, ChildOf(place, path, from.Path), StringComparison.Ordinal)) is { } back)
             {
@@ -316,8 +317,8 @@ public partial class FilesView : UserControl
             }
             UpdateButtons();
             if (place == _pages && _work is null)
-                Say(path.Length == 0 ? "Cloudflare yayındaki dosyaların listesini vermiyor. Yalnızca CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılan yayınların içine girilebilir."
-                    : "CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Dosyalar tarayıcıda açılır; Worker sitelerinde yalnızca şu an yayında olan sürümün dosyaları açılabilir.", false);
+                Say(path.Length == 0 ? T("Cloudflare yayındaki dosyaların listesini vermiyor. Yalnızca CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılan yayınların içine girilebilir.", "Cloudflare doesn't list the files in a deployment. You can only look inside deployments made from this computer with CFPublish 0.2 or later.")
+                    : T("CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Dosyalar tarayıcıda açılır; Worker sitelerinde yalnızca şu an yayında olan sürümün dosyaları açılabilir.", "This is the file record CFPublish kept when it published this deployment. Files open in the browser; for Worker sites, only files of the version that is live now can be opened."), false);
         }
         catch (Exception ex)
         {
@@ -337,7 +338,7 @@ public partial class FilesView : UserControl
     {
         var selected = Selected();
         var size = selected.Sum(r => r.Entry.Size ?? 0);
-        CountText.Text = _rows.Count == 0 ? "" : $"{Files.Items.Count:N0} öğe" + (_next is not null ? " (devamı var)" : "") + (selected.Count > 0 ? $", {selected.Count:N0} seçili" + (size > 0 ? $" ({Format.Size(size)})" : "") : "");
+        CountText.Text = _rows.Count == 0 ? "" : T($"{N(Files.Items.Count)} öğe", $"{N(Files.Items.Count)} {(Files.Items.Count == 1 ? "item" : "items")}") + (_next is not null ? T(" (devamı var)", " (more available)") : "") + (selected.Count > 0 ? T($", {N(selected.Count)} seçili", $", {N(selected.Count)} selected") + (size > 0 ? $" ({Format.Size(size)})" : "") : "");
         BackButton.IsEnabled = _place.History.CanBack;
         ForwardButton.IsEnabled = _place.History.CanForward;
         UpButton.IsEnabled = _place.Source.Parent(_place.History.Current) is not null;
@@ -372,13 +373,13 @@ public partial class FilesView : UserControl
         if (entry.IsFolder)
         {
             if (entry.CanOpen) await OpenAsync(entry.Path);
-            else Say("Bu yayın CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılmadığı için dosya listesi yok.", false);
+            else Say(T("Bu yayın CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılmadığı için dosya listesi yok.", "There is no file list, because this deployment wasn't made from this computer with CFPublish 0.2 or later."), false);
         }
         else if (entry.Url is not null) Shell.OpenUrl(entry.Url);
         else if (_place == _local)
         {
             try { Shell.OpenFile(entry.Path); }
-            catch (System.ComponentModel.Win32Exception ex) { Say("Dosya açılamadı: " + ex.Message, true); }
+            catch (System.ComponentModel.Win32Exception ex) { Say(T("Dosya açılamadı: ", "Couldn't open the file: ") + ex.Message, true); }
         }
     }
 
@@ -509,7 +510,9 @@ public partial class FilesView : UserControl
         e.Effects = EffectFor(e, target);
         var ok = e.Effects != DragDropEffects.None;
         Mark(ok ? row : null);
-        DropText.Text = $"\"{Where(target)}\" içine " + (R2Selection.Dragging is null ? "yükle" : e.Effects == DragDropEffects.Move ? "taşı (Ctrl ile kopyala)" : "kopyala");
+        var place = Where(target);
+        DropText.Text = R2Selection.Dragging is null ? T($"\"{place}\" içine yükle", $"Upload to \"{place}\"")
+            : e.Effects == DragDropEffects.Move ? T($"\"{place}\" içine taşı (Ctrl ile kopyala)", $"Move to \"{place}\" (Ctrl to copy)") : T($"\"{place}\" içine kopyala", $"Copy to \"{place}\"");
         DropHint.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -532,7 +535,7 @@ public partial class FilesView : UserControl
     private async void Pick(object sender, RoutedEventArgs e)
     {
         if (_place == _local) { await UploadSelectedAsync(); return; }
-        var dialog = new OpenFileDialog { Multiselect = true, Title = "R2'ye yüklenecek dosyalar" };
+        var dialog = new OpenFileDialog { Multiselect = true, Title = T("R2'ye yüklenecek dosyalar", "Files to upload to R2") };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await UploadAsync(dialog.FileNames);
     }
 
@@ -541,21 +544,21 @@ public partial class FilesView : UserControl
     {
         var rows = Selected();
         var target = _state.Settings.Bucket + (Prefix.Length > 0 ? "/" + Prefix.TrimEnd('/') : "");
-        if (rows.Count > 0 && ConfirmWindow.Ask("R2'ye yüklensin mi?", $"Seçtiklerin \"{target}\" içine yüklenir. Başka bir klasöre yüklemek için önce R2 sekmesinde o klasörü aç.", "Yükle", [.. rows.Select(r => r.Name)]))
+        if (rows.Count > 0 && ConfirmWindow.Ask(T("R2'ye yüklensin mi?", "Upload to R2?"), T($"Seçtiklerin \"{target}\" içine yüklenir. Başka bir klasöre yüklemek için önce R2 sekmesinde o klasörü aç.", $"Your selection will be uploaded to \"{target}\". To upload to another folder, open that folder in the R2 tab first."), T("Yükle", "Upload"), [.. rows.Select(r => r.Name)]))
             await UploadAsync([.. rows.Select(r => r.Key)]);
     }
 
     internal Task UploadAsync(string[] paths, string? folder = null)
     {
         var prefix = folder ?? Prefix;
-        return RunAsync("Yükleme", async (r2, ct) =>
+        return RunAsync(T("Yükleme", "Upload"), async (r2, ct) =>
         {
-            Say("Dosyalar denetleniyor…", false);
+            Say(T("Dosyalar denetleniyor…", "Checking files…"), false);
             var items = await Task.Run(() => UploadPlanner.Plan(paths, prefix), ct);
-            if (items.Count == 0) return "Yüklenecek dosya bulunamadı.";
+            if (items.Count == 0) return T("Yüklenecek dosya bulunamadı.", "No files found to upload.");
             var existing = await ExistingAsync(r2, items.Select(i => i.Key), ct);
-            if (Resolve(existing, $"Bu adlar \"{_state.Settings.Bucket}\" bucket'ında zaten var. Üzerine yazılan eski içerik geri getirilemez.", ref items, i => i.Key) == Existing.Cancel) return "Yükleme yapılmadı.";
-            return await TransferAsync(items, i => i.Size, i => i.Key, "Yükleniyor", "dosya yüklendi", r2.UploadAsync, ct);
+            if (Resolve(existing, T($"Bu adlar \"{_state.Settings.Bucket}\" bucket'ında zaten var. Üzerine yazılan eski içerik geri getirilemez.", $"These names already exist in the bucket \"{_state.Settings.Bucket}\". Overwritten content can't be recovered."), ref items, i => i.Key) == Existing.Cancel) return T("Yükleme yapılmadı.", "Nothing was uploaded.");
+            return await TransferAsync(items, i => i.Size, i => i.Key, T("Yükleniyor", "Uploading"), T(" yüklendi", " uploaded"), r2.UploadAsync, ct);
         });
     }
 
@@ -568,37 +571,37 @@ public partial class FilesView : UserControl
         var folder = Pane.Visibility == Visibility.Visible ? Pane.Folder : "";
         if (folder.Length == 0)
         {
-            var dialog = new OpenFolderDialog { Title = "Nereye indirilsin?" };
+            var dialog = new OpenFolderDialog { Title = T("Nereye indirilsin?", "Where should the files be downloaded?") };
             if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
             folder = dialog.FolderName;
         }
         await DownloadAsync(selection, folder);
     }
 
-    internal Task DownloadAsync(R2Selection selection, string folder) => RunAsync("İndirme", async (r2, ct) =>
+    internal Task DownloadAsync(R2Selection selection, string folder) => RunAsync(T("İndirme", "Download"), async (r2, ct) =>
     {
-        Say("Dosyalar listeleniyor…", false);
+        Say(T("Dosyalar listeleniyor…", "Listing files…"), false);
         var plan = await DownloadPlanner.PlanAsync(r2, selection.Files, selection.Folders, selection.Prefix, ct);
         IReadOnlyList<DownloadItem> items = [.. plan.Where(i => !i.IsFolder)];
         string Target(DownloadItem i) => Path.Combine(folder, i.RelativePath);
         var existing = await Task.Run(() => items.Where(i => File.Exists(Target(i))).Select(i => i.Key).ToHashSet(StringComparer.Ordinal), ct);
-        if (Resolve(existing, $"Bu adlar \"{folder}\" klasöründe zaten var. Üzerine yazılan eski dosya geri getirilemez.", ref items, i => i.Key) == Existing.Cancel) return "İndirme yapılmadı.";
+        if (Resolve(existing, T($"Bu adlar \"{folder}\" klasöründe zaten var. Üzerine yazılan eski dosya geri getirilemez.", $"These names already exist in the folder \"{folder}\". Overwritten files can't be recovered."), ref items, i => i.Key) == Existing.Cancel) return T("İndirme yapılmadı.", "Nothing was downloaded.");
         await Task.Run(() =>
         {
             foreach (var i in plan) Directory.CreateDirectory(i.IsFolder ? Target(i) : Path.GetDirectoryName(Target(i))!);
         }, ct);
-        return await TransferAsync(items, i => i.Size, i => i.Key, "İndiriliyor", $"dosya indirildi: {folder}",
+        return await TransferAsync(items, i => i.Size, i => i.Key, T("İndiriliyor", "Downloading"), T($" indirildi: {folder}", $" downloaded to {folder}"),
             (i, received, t) => r2.DownloadAsync(i.Key, Target(i), existing.Contains(i.Key), i.Modified, received, t), ct);
     });
 
     /// <summary>R2 içinde taşır ya da kopyalar.</summary>
-    internal Task RelocateAsync(R2Selection selection, string target, bool move) => RunAsync(move ? "Taşıma" : "Kopyalama", async (r2, ct) =>
+    internal Task RelocateAsync(R2Selection selection, string target, bool move) => RunAsync(move ? T("Taşıma", "Move") : T("Kopyalama", "Copy"), async (r2, ct) =>
     {
-        Say("Dosyalar listeleniyor…", false);
+        Say(T("Dosyalar listeleniyor…", "Listing files…"), false);
         var items = await MovePlanner.PlanAsync(r2, selection.Files, selection.Folders, target, ct);
         var existing = await ExistingAsync(r2, items.Select(i => i.Target), ct);
-        if (Resolve(existing, $"Bu adlar \"{Where(target)}\" içinde zaten var. Üzerine yazılan eski içerik geri getirilemez.", ref items, i => i.Target) == Existing.Cancel) return move ? "Taşıma yapılmadı." : "Kopyalama yapılmadı.";
-        return await TransferAsync(items, _ => 1, i => i.Source, move ? "Taşınıyor" : "Kopyalanıyor", move ? "dosya taşındı" : "dosya kopyalandı", async (i, done, t) =>
+        if (Resolve(existing, T($"Bu adlar \"{Where(target)}\" içinde zaten var. Üzerine yazılan eski içerik geri getirilemez.", $"These names already exist in \"{Where(target)}\". Overwritten content can't be recovered."), ref items, i => i.Target) == Existing.Cancel) return move ? T("Taşıma yapılmadı.", "Nothing was moved.") : T("Kopyalama yapılmadı.", "Nothing was copied.");
+        return await TransferAsync(items, _ => 1, i => i.Source, move ? T("Taşınıyor", "Moving") : T("Kopyalanıyor", "Copying"), move ? T(" taşındı", " moved") : T(" kopyalandı", " copied"), async (i, done, t) =>
         {
             if (move) await r2.MoveAsync(i.Source, i.Target, existing.Contains(i.Target), t);
             else await r2.CopyAsync(i.Source, i.Target, existing.Contains(i.Target), t);
@@ -614,7 +617,7 @@ public partial class FilesView : UserControl
     }
 
     /// <summary>Aynı adlı dosyalar varsa ne yapılacağını sorar; atlanacaksa onları listeden çıkarır.</summary>
-    private static Existing Resolve<T>(HashSet<string> existing, string body, ref IReadOnlyList<T> items, Func<T, string> key)
+    private static Existing Resolve<TItem>(HashSet<string> existing, string body, ref IReadOnlyList<TItem> items, Func<TItem, string> key)
     {
         if (existing.Count == 0) return Existing.Overwrite;
         var answer = ConfirmWindow.AskExisting(body, [.. existing.Order()]);
@@ -623,7 +626,7 @@ public partial class FilesView : UserControl
     }
 
     /// <summary>Dosyaları dörder dörder aktarır, ilerlemeyi gösterir. Bir dosyadaki hata diğerlerini durdurmaz.</summary>
-    private async Task<string> TransferAsync<T>(IReadOnlyList<T> items, Func<T, long> size, Func<T, string> name, string verb, string finished, Func<T, Action<long>, CancellationToken, Task> work, CancellationToken ct, bool showBytes = true)
+    private async Task<string> TransferAsync<TItem>(IReadOnlyList<TItem> items, Func<TItem, long> size, Func<TItem, string> name, string verb, string finished, Func<TItem, Action<long>, CancellationToken, Task> work, CancellationToken ct, bool showBytes = true)
     {
         long total = Math.Max(1, items.Sum(size)), sent = 0, last = 0;
         var done = 0;
@@ -637,7 +640,7 @@ public partial class FilesView : UserControl
             {
                 if (_work is null) return;
                 Bar.Value = Math.Clamp((double)Interlocked.Read(ref sent) / total, 0, 1);
-                Say($"{verb} ({done}/{items.Count} dosya" + (showBytes ? $", {Format.Size(Interlocked.Read(ref sent))} / {Format.Size(total)})" : ")"), false);
+                Say($"{verb} ({done}/{items.Count} {T("dosya", "files")}" + (showBytes ? $", {Format.Size(Interlocked.Read(ref sent))} / {Format.Size(total)})" : ")"), false);
             });
         }
         Report();
@@ -655,15 +658,15 @@ public partial class FilesView : UserControl
     internal Task DeleteAsync()
     {
         var rows = Selected();
-        return rows.Count == 0 || _place != _r2 ? Task.CompletedTask : RunAsync("Silme", async (r2, ct) =>
+        return rows.Count == 0 || _place != _r2 ? Task.CompletedTask : RunAsync(T("Silme", "Delete"), async (r2, ct) =>
         {
-            Say("Silinecekler listeleniyor…", false);
+            Say(T("Silinecekler listeleniyor…", "Listing what will be deleted…"), false);
             var keys = new HashSet<string>(rows.Where(r => !r.IsFolder).Select(r => r.Key), StringComparer.Ordinal);
             foreach (var folder in rows.Where(r => r.IsFolder)) keys.UnionWith((await r2.ListAllAsync(folder.Key, ct)).Select(o => o.Key));
-            if (keys.Count == 0) return "Silinecek dosya bulunamadı.";
-            if (!ConfirmWindow.Ask(keys.Count == 1 ? "Bu dosya silinsin mi?" : $"{keys.Count:N0} dosya silinsin mi?",
-                $"\"{_state.Settings.Bucket}\" bucket'ından kalıcı olarak silinir ve geri getirilemez.", keys.Count == 1 ? "Dosyayı sil" : $"{keys.Count:N0} dosyayı sil", [.. keys.Order()], danger: true))
-                return "Hiçbir dosya silinmedi.";
+            if (keys.Count == 0) return T("Silinecek dosya bulunamadı.", "No files found to delete.");
+            if (!ConfirmWindow.Ask(keys.Count == 1 ? T("Bu dosya silinsin mi?", "Delete this file?") : T($"{FileCount(keys.Count)} silinsin mi?", $"Delete {FileCount(keys.Count)}?"),
+                T($"\"{_state.Settings.Bucket}\" bucket'ından kalıcı olarak silinir ve geri getirilemez.", $"Permanently deleted from the bucket \"{_state.Settings.Bucket}\". This can't be undone."), keys.Count == 1 ? T("Dosyayı sil", "Delete file") : T($"{FileCount(keys.Count)}yı sil", $"Delete {FileCount(keys.Count)}"), [.. keys.Order()], danger: true))
+                return T("Hiçbir dosya silinmedi.", "No files were deleted.");
 
             var done = 0;
             var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
@@ -671,15 +674,15 @@ public partial class FilesView : UserControl
             {
                 try { await r2.DeleteAsync(key, t); Interlocked.Increment(ref done); }
                 catch (Exception ex) when (!t.IsCancellationRequested) { failed.Add($"{key}: {ErrorText.For(ex)}"); }
-                _ = Dispatcher.BeginInvoke(() => { if (_work is not null) { Bar.Value = (double)done / keys.Count; Say($"Siliniyor ({done}/{keys.Count})", false); } });
+                _ = Dispatcher.BeginInvoke(() => { if (_work is not null) { Bar.Value = (double)done / keys.Count; Say(T($"Siliniyor ({done}/{keys.Count})", $"Deleting ({done}/{keys.Count})"), false); } });
             });
-            return Summary(done, "dosya silindi", failed);
+            return Summary(done, T(" silindi", " deleted"), failed);
         });
     }
 
-    private static string Summary(int done, string what, IReadOnlyCollection<string> failed) => failed.Count == 0
-        ? $"{done:N0} {what}."
-        : throw new UserException($"{done:N0} {what}, {failed.Count:N0} dosyada sorun çıktı. {string.Join(" ", failed.Take(3))}");
+    private static string Summary(int done, string ending, IReadOnlyCollection<string> failed) => failed.Count == 0
+        ? $"{FileCount(done)}{ending}."
+        : throw new UserException(T($"{FileCount(done)}{ending}, {FileCount(failed.Count)}da sorun çıktı. {string.Join(" ", failed.Take(3))}", $"{FileCount(done)}{ending}, {FileCount(failed.Count)} had problems. {string.Join(" ", failed.Take(3))}"));
 
     private async Task RunAsync(string name, Func<R2Client, CancellationToken, Task<string>> action)
     {
@@ -693,7 +696,7 @@ public partial class FilesView : UserControl
         string message;
         var error = false;
         try { message = await action(_state.R2(), _work.Token); }
-        catch (OperationCanceledException) { message = $"{name} durduruldu. O ana kadar tamamlanan dosyalar geçerli."; }
+        catch (OperationCanceledException) { message = T($"{name} durduruldu. O ana kadar tamamlanan dosyalar geçerli.", $"{name} stopped. Files completed before that are kept as they are."); }
         catch (Exception ex) { message = ErrorText.For(ex); error = true; }
         _work.Dispose();
         _work = null;

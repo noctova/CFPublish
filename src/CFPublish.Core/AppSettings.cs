@@ -1,11 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
 public sealed class AppSettings
 {
+    /// <summary>"tr", "en" ya da boş: Windows'un dili.</summary>
+    public string Language { get; set; } = "";
     public string AccountId { get; set; } = "";
     public string ProjectName { get; set; } = "";
     /// <summary>SiteTarget.Pages ya da SiteTarget.Worker.</summary>
@@ -86,7 +89,7 @@ public sealed class SettingsStore(string directory)
     {
         if (!HasToken) return null;
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(TokenPath), Purpose, DataProtectionScope.CurrentUser)); }
-        catch (CryptographicException ex) { throw new UserException("Kayıtlı API anahtarı bu Windows kullanıcısıyla açılamadı. Ayarlardan yeniden gir.", ex); }
+        catch (CryptographicException ex) { throw new UserException(T("Kayıtlı API anahtarı bu Windows kullanıcısıyla açılamadı. Ayarlardan yeniden gir.", "The saved API token can't be opened with this Windows account. Enter it again in Settings."), ex); }
     }
 
     public void SaveToken(string token) =>

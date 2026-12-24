@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.IO.Enumeration;
 using System.Text;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -27,7 +28,7 @@ public static class SiteScanner
     public static SiteScan Scan(string root, IEnumerable<string> ignorePatterns, CancellationToken ct = default)
     {
         root = Path.GetFullPath(root);
-        if (!Directory.Exists(root)) throw new UserException($"Klasör bulunamadı: {root}");
+        if (!Directory.Exists(root)) throw new UserException(T($"Klasör bulunamadı: {root}", $"Folder not found: {root}"));
         var patterns = ignorePatterns.Select(p => p.Trim().Replace('\\', '/').TrimEnd('/')).Where(p => p.Length > 0).ToArray();
         var files = new List<SiteFile>();
         var links = new List<string>();

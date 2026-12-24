@@ -4,6 +4,7 @@ using System.Text;
 using System.Windows.Threading;
 using CFPublish.Core;
 using IComDataObject = System.Runtime.InteropServices.ComTypes.IDataObject;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -50,19 +51,19 @@ internal sealed class ShellDrag : IComDataObject, IDataObjectAsyncCapability
     }
 
     /// <summary>COM çağrısı arayüz iş parçacığına gelir; ağı beklerken pencere donmasın diye iletiler işlenmeyi sürdürür.</summary>
-    private T Wait<T>(Task<T> task)
+    private TResult Wait<TResult>(Task<TResult> task)
     {
         if (!task.IsCompleted && _dispatcher.CheckAccess())
         {
             var frame = new DispatcherFrame();
             task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
             Dispatcher.PushFrame(frame);
-            if (!task.IsCompleted) throw new COMException("kapanıyor", unchecked((int)0x80004005));
+            if (!task.IsCompleted) throw new COMException("iptal", unchecked((int)0x80004005));
         }
         try { return task.GetAwaiter().GetResult(); }
         catch (Exception ex)
         {
-            if (ex is not OperationCanceledException && !_failed) { _failed = true; _say("Gezgin'e kopyalama tamamlanamadı. " + ErrorText.For(ex), true); }
+            if (ex is not OperationCanceledException && !_failed) { _failed = true; _say(T("Gezgin'e kopyalama tamamlanamadı. ", "Copying to File Explorer couldn't be completed. ") + ErrorText.For(ex), true); }
             // STG_E_READFAULT: Gezgin okuma hatasını kendi penceresinde gösterir.
             throw new COMException(ex.Message, unchecked((int)0x8003001E));
         }
@@ -139,7 +140,7 @@ internal sealed class ShellDrag : IComDataObject, IDataObjectAsyncCapability
     {
         _running = true;
         Running++;
-        _dispatcher.BeginInvoke(() => _say("Dosyalar Windows Gezgini'ne kopyalanıyor. İlerlemeyi ve iptali Gezgin'in penceresinde bulursun.", false));
+        _dispatcher.BeginInvoke(() => _say(T("Dosyalar Windows Gezgini'ne kopyalanıyor. İlerlemeyi ve iptali Gezgin'in penceresinde bulursun.", "Files are being copied to File Explorer. Progress and cancel are in File Explorer's own window."), false));
         return 0;
     }
     public int EndOperation(int result, nint reserved, uint effects)
@@ -150,7 +151,7 @@ internal sealed class ShellDrag : IComDataObject, IDataObjectAsyncCapability
         _dispatcher.BeginInvoke(() =>
         {
             Close();
-            if (!_failed) _say(result >= 0 && effects != 0 ? "Windows Gezgini'ne kopyalandı." : "Windows Gezgini'ne kopyalama durduruldu.", false);
+            if (!_failed) _say(result >= 0 && effects != 0 ? T("Windows Gezgini'ne kopyalandı.", "Copied to File Explorer.") : T("Windows Gezgini'ne kopyalama durduruldu.", "Copying to File Explorer was stopped."), false);
         });
         return 0;
     }

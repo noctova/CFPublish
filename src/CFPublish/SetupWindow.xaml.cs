@@ -1,5 +1,6 @@
 using System.Windows;
 using CFPublish.Core;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -10,7 +11,7 @@ public partial class SetupWindow : Window
     private async void Install(object sender, RoutedEventArgs e)
     {
         InstallButton.IsEnabled = RunButton.IsEnabled = false;
-        InstallButton.Content = "Kuruluyor…";
+        InstallButton.Content = T("Kuruluyor…", "Installing…");
         var desktop = Desktop.IsChecked == true;
         try
         {
@@ -22,10 +23,10 @@ public partial class SetupWindow : Window
         catch (Exception ex)
         {
             Info.Text = ex is IOException or UnauthorizedAccessException
-                ? "Kurulamadı. CFPublish açıksa kapatıp yeniden dene. (" + ex.Message + ")" : ErrorText.For(ex);
+                ? T("Kurulamadı. CFPublish açıksa kapatıp yeniden dene. (", "Couldn't install. If CFPublish is open, close it and try again. (") + ex.Message + ")" : ErrorText.For(ex);
             Info.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "DangerInk");
             InstallButton.IsEnabled = RunButton.IsEnabled = true;
-            InstallButton.Content = "Yeniden dene";
+            InstallButton.Content = T("Yeniden dene", "Try again");
         }
     }
 

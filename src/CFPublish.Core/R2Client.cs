@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -69,7 +70,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         try
         {
             using var response = await SendAsync(HttpMethod.Head, key, [], null, null, null, ct);
-            return new(response.Content.Headers.ContentLength ?? throw new UserException($"R2 dosyanın boyutunu bildirmedi: {key}"), Tag(response));
+            return new(response.Content.Headers.ContentLength ?? throw new UserException(T($"R2 dosyanın boyutunu bildirmedi: {key}", $"R2 didn't report the file's size: {key}")), Tag(response));
         }
         catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { return null; }
     }
@@ -87,8 +88,8 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         var response = await SendAsync(HttpMethod.Get, key, [], null, null, null, ct, headers);
         try
         {
-            if (offset > 0 && response.StatusCode != HttpStatusCode.PartialContent) throw new UserException($"R2 indirmeyi kaldığı yerden sürdürmedi: {key}");
-            var rest = response.Content.Headers.ContentLength ?? throw new UserException($"R2 dosyanın boyutunu bildirmedi: {key}");
+            if (offset > 0 && response.StatusCode != HttpStatusCode.PartialContent) throw new UserException(T($"R2 indirmeyi kaldığı yerden sürdürmedi: {key}", $"R2 didn't resume the download where it stopped: {key}"));
+            var rest = response.Content.Headers.ContentLength ?? throw new UserException(T($"R2 dosyanın boyutunu bildirmedi: {key}", $"R2 didn't report the file's size: {key}"));
             return (response, await response.Content.ReadAsStreamAsync(ct), new(offset + rest, Tag(response)));
         }
         catch { response.Dispose(); throw; }
@@ -131,10 +132,10 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
     public async Task<R2Head> CopyAsync(string source, string target, bool overwrite, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(target);
-        if (source == target) throw new UserException("Dosya zaten burada.");
-        if (Encoding.UTF8.GetByteCount(target) > 1024) throw new UserException($"Dosya yolu R2 için çok uzun: {target}");
-        var head = await HeadAsync(source, ct) ?? throw new UserException($"Dosya artık yok: {source}");
-        if (head.Size > MaxCopy) throw new UserException($"5 GB'a yakın ya da daha büyük dosyalar R2 içinde kopyalanamaz ve taşınamaz: {source}");
+        if (source == target) throw new UserException(T("Dosya zaten burada.", "The file is already here."));
+        if (Encoding.UTF8.GetByteCount(target) > 1024) throw new UserException(T($"Dosya yolu R2 için çok uzun: {target}", $"The file path is too long for R2: {target}"));
+        var head = await HeadAsync(source, ct) ?? throw new UserException(T($"Dosya artık yok: {source}", $"The file no longer exists: {source}"));
+        if (head.Size > MaxCopy) throw new UserException(T($"5 GB'a yakın ya da daha büyük dosyalar R2 içinde kopyalanamaz ve taşınamaz: {source}", $"Files close to or over 5 GB can't be copied or moved inside R2: {source}"));
         var headers = new Dictionary<string, string>
         {
             ["x-amz-copy-source"] = "/" + SigV4.Encode(bucket) + "/" + SigV4.EncodePath(source),
@@ -152,7 +153,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         }
         var copy = await HeadAsync(target, ct);
         if (copy is null || copy.Size != head.Size || tag.Length == 0 || copy.ETag != tag)
-            throw new UserException($"Kopya doğrulanamadı: {target}. Asıl dosya yerinde duruyor.");
+            throw new UserException(T($"Kopya doğrulanamadı: {target}. Asıl dosya yerinde duruyor.", $"The copy couldn't be verified: {target}. The original file is still in place."));
         return head;
     }
 
@@ -160,7 +161,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
     public async Task MoveAsync(string source, string target, bool overwrite, CancellationToken ct)
     {
         var copied = await CopyAsync(source, target, overwrite, ct);
-        if (await HeadAsync(source, ct) != copied) throw new UserException($"Dosya taşınırken değişti, asıl dosya silinmedi: {source}");
+        if (await HeadAsync(source, ct) != copied) throw new UserException(T($"Dosya taşınırken değişti, asıl dosya silinmedi: {source}", $"The file changed while it was being moved, so the original was not deleted: {source}"));
         await DeleteAsync(source, ct);
     }
 
@@ -174,7 +175,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
     public async Task UploadAsync(UploadItem item, Action<long> sent, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(item.Key);
-        if (Encoding.UTF8.GetByteCount(item.Key) > 1024) throw new UserException($"Dosya yolu R2 için çok uzun: {item.Key}");
+        if (Encoding.UTF8.GetByteCount(item.Key) > 1024) throw new UserException(T($"Dosya yolu R2 için çok uzun: {item.Key}", $"The file path is too long for R2: {item.Key}"));
         // Yükleme bitene kadar dosyaya yazılmasını engeller; parçalar tutarlı kalır.
         await using var file = new FileStream(item.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous);
         var size = file.Length;
@@ -286,21 +287,21 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         var message = error is null ? "" : Value(error, "Message");
         return new CloudflareException(status, code, code switch
         {
-            "RequestTimeTooSkewed" => "Bilgisayarının saati yanlış görünüyor. Windows saatini eşitleyip yeniden dene.",
-            "PreconditionFailed" => "Dosya bu sırada değişti ya da hedefte aynı adlı bir dosya oluştu. Bu dosyaya dokunulmadı.",
-            _ when status == HttpStatusCode.PreconditionFailed => "Dosya bu sırada değişti. Listeyi yenileyip yeniden dene.",
-            "NoSuchKey" => "Dosya artık R2'de yok. Listeyi yenile.",
-            "NoSuchBucket" => "Bu bucket bulunamadı. Ayarlardaki bucket adını ve veri bölgesini kontrol et.",
-            "AccessDenied" or "SignatureDoesNotMatch" or "InvalidAccessKeyId" or "Unauthorized" => "Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.",
-            _ when status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => "Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.",
-            _ => $"R2 işlemi kabul etmedi (HTTP {(int)status})." + (message.Length > 0 ? $" R2'nin açıklaması: {message} ({code})" : ""),
+            "RequestTimeTooSkewed" => T("Bilgisayarının saati yanlış görünüyor. Windows saatini eşitleyip yeniden dene.", "Your computer's clock looks wrong. Sync the Windows clock and try again."),
+            "PreconditionFailed" => T("Dosya bu sırada değişti ya da hedefte aynı adlı bir dosya oluştu. Bu dosyaya dokunulmadı.", "The file changed in the meantime, or a file with the same name appeared at the destination. This file was not touched."),
+            _ when status == HttpStatusCode.PreconditionFailed => T("Dosya bu sırada değişti. Listeyi yenileyip yeniden dene.", "The file changed in the meantime. Refresh the list and try again."),
+            "NoSuchKey" => T("Dosya artık R2'de yok. Listeyi yenile.", "The file is no longer in R2. Refresh the list."),
+            "NoSuchBucket" => T("Bu bucket bulunamadı. Ayarlardaki bucket adını ve veri bölgesini kontrol et.", "This bucket wasn't found. Check the bucket name and the data location in Settings."),
+            "AccessDenied" or "SignatureDoesNotMatch" or "InvalidAccessKeyId" or "Unauthorized" => T("Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.", "The token doesn't have permission for this bucket. It needs the Workers R2 Storage: Edit permission."),
+            _ when status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => T("Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.", "The token doesn't have permission for this bucket. It needs the Workers R2 Storage: Edit permission."),
+            _ => T($"R2 işlemi kabul etmedi (HTTP {(int)status}).", $"R2 rejected the request (HTTP {(int)status}).") + (message.Length > 0 ? T($" R2'nin açıklaması: {message} ({code})", $" R2's explanation: {message} ({code})") : ""),
         });
     }
 
     private static XElement Parse(string xml)
     {
         try { return XElement.Parse(xml); }
-        catch (XmlException ex) { throw new UserException("R2 beklenmeyen bir yanıt verdi.", ex); }
+        catch (XmlException ex) { throw new UserException(T("R2 beklenmeyen bir yanıt verdi.", "R2 returned an unexpected response."), ex); }
     }
 
     private static IEnumerable<XElement> Children(XElement e, string name) => e.Elements().Where(x => x.Name.LocalName == name);
@@ -332,9 +333,9 @@ public static class UploadPlanner
         {
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (File.Exists(full)) { items.Add(new(full, prefix + Path.GetFileName(full), new FileInfo(full).Length)); continue; }
-            if (!Directory.Exists(full)) throw new UserException($"Bulunamadı: {full}");
+            if (!Directory.Exists(full)) throw new UserException(T($"Bulunamadı: {full}", $"Not found: {full}"));
             var name = Path.GetFileName(full);
-            if (name.Length == 0) throw new UserException("Bir sürücünün tamamı yüklenemez. İçinden dosya ya da klasör seç.");
+            if (name.Length == 0) throw new UserException(T("Bir sürücünün tamamı yüklenemez. İçinden dosya ya da klasör seç.", "A whole drive can't be uploaded. Choose files or folders inside it."));
             Walk(new DirectoryInfo(full), prefix + name + "/");
         }
         return items;

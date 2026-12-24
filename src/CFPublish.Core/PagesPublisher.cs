@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -26,11 +27,11 @@ public sealed class PagesPublisher(CloudflareApi api)
     public async Task<PublishResult> PublishAsync(string projectName, SiteScan scan, IProgress<PublishProgress> progress, CancellationToken ct)
     {
         CheckFiles(scan);
-        progress.Report(new(PublishStage.Preparing, "Proje denetleniyor", 0));
+        progress.Report(new(PublishStage.Preparing, T("Proje denetleniyor", "Checking the project"), 0));
         var project = await api.GetProjectAsync(projectName, ct);
         var jwt = await api.GetUploadTokenAsync(projectName, ct);
         var limit = MaxFiles(jwt);
-        if (scan.Files.Count > limit) throw new UserException($"Klasörde {scan.Files.Count:N0} dosya var; bu projede en çok {limit:N0} dosya yayınlanabilir.");
+        if (scan.Files.Count > limit) throw new UserException(T($"Klasörde {FileCount(scan.Files.Count)} var; bu projede en çok {FileCount(limit)} yayınlanabilir.", $"The folder has {FileCount(scan.Files.Count)}; this project can publish at most {N(limit)}."));
 
         var assets = await HashAllAsync(scan, progress, ct);
         var unique = assets.GroupBy(a => a.Hash).ToDictionary(g => g.Key, g => g.First());
@@ -69,7 +70,7 @@ public sealed class PagesPublisher(CloudflareApi api)
         catch (Exception ex) when (ex is UserException or HttpRequestException or TimeoutException) { }
 
         ct.ThrowIfCancellationRequested();
-        progress.Report(new(PublishStage.Deploying, "Yayın oluşturuluyor", 0.92));
+        progress.Report(new(PublishStage.Deploying, T("Yayın oluşturuluyor", "Creating the deployment"), 0.92));
         var manifest = JsonSerializer.Serialize(assets.OrderBy(a => a.File.RelativePath, StringComparer.Ordinal)
             .ToDictionary(a => "/" + a.File.RelativePath, a => a.Hash));
         var headers = scan.HeadersFile is null ? null : await File.ReadAllBytesAsync(scan.HeadersFile, ct);
@@ -93,18 +94,18 @@ public sealed class PagesPublisher(CloudflareApi api)
         for (var i = 0; i < 60; i++)
         {
             if (deployment.Status is "failure" or "canceled")
-                throw new UserException("Dosyalar yüklendi ama Cloudflare yayını tamamlayamadı. Sitenin önceki hâli yayında kalır. Ayrıntı Cloudflare panelindeki yayın kaydında.");
+                throw new UserException(T("Dosyalar yüklendi ama Cloudflare yayını tamamlayamadı. Sitenin önceki hâli yayında kalır. Ayrıntı Cloudflare panelindeki yayın kaydında.", "The files were uploaded, but Cloudflare couldn't finish the deployment. The previous version of the site stays live. See the deployment log in the Cloudflare dashboard for details."));
             if (deployment is { Stage: "deploy", Status: "success" }) { finished = true; break; }
-            progress.Report(new(PublishStage.Deploying, "Cloudflare siteyi yayına alıyor", 0.95));
+            progress.Report(new(PublishStage.Deploying, T("Cloudflare siteyi yayına alıyor", "Cloudflare is putting the site live"), 0.95));
             await Task.Delay(PollDelay, CancellationToken.None);
             try { deployment = await api.GetDeploymentAsync(projectName, deployment.Id, CancellationToken.None); }
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException or CloudflareException { IsTransient: true }) { }
         }
-        progress.Report(new(PublishStage.Done, "Tamamlandı", 1));
+        progress.Report(new(PublishStage.Done, T("Tamamlandı", "Done"), 1));
         return new PublishResult(deployment.Id, project.PrimaryDomain is { } domain ? "https://" + domain : deployment.Url, scan.Files.Count, uploaded, finished, deployment.Url);
 
         void ReportUpload() => progress.Report(new(PublishStage.Uploading,
-            missing.Count == 0 ? "Yeni ya da değişmiş dosya yok" : $"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing.Count} dosya)",
+            missing.Count == 0 ? T("Yeni ya da değişmiş dosya yok", "No new or changed files") : T($"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing.Count} dosya)", $"Uploading ({Volatile.Read(ref uploaded)}/{missing.Count} files)"),
             0.15 + 0.75 * Math.Clamp((double)Interlocked.Read(ref sent) / total, 0, 1)));
 
         Task<JsonElement> PostHashes(string action) =>
@@ -127,10 +128,10 @@ public sealed class PagesPublisher(CloudflareApi api)
     internal static void CheckFiles(SiteScan scan)
     {
         if (scan.NeedsServerCode)
-            throw new UserException("Bu klasörde \"functions\" klasörü ya da \"_worker.js\" var. CFPublish şimdilik yalnızca statik siteleri yayınlıyor; sunucu kodu eksik kalmasın diye yayın başlatılmadı.");
-        if (scan.Files.Count == 0) throw new UserException("Klasörde yayınlanacak dosya yok.");
+            throw new UserException(T("Bu klasörde \"functions\" klasörü ya da \"_worker.js\" var. CFPublish şimdilik yalnızca statik siteleri yayınlıyor; sunucu kodu eksik kalmasın diye yayın başlatılmadı.", "This folder contains a \"functions\" folder or a \"_worker.js\" file. CFPublish only publishes static sites for now. Publishing was not started, so that the server code isn't left out."));
+        if (scan.Files.Count == 0) throw new UserException(T("Klasörde yayınlanacak dosya yok.", "There are no files to publish in this folder."));
         if (scan.Files.FirstOrDefault(f => f.Size > SiteScanner.MaxFileSize) is { } big)
-            throw new UserException($"\"{big.RelativePath}\" 25 MiB sınırını aşıyor. Pages bu dosyayı kabul etmez; dosyayı R2'ye koyup oradan bağlantı verebilirsin.");
+            throw new UserException(T($"\"{big.RelativePath}\" 25 MiB sınırını aşıyor. Pages bu dosyayı kabul etmez; dosyayı R2'ye koyup oradan bağlantı verebilirsin.", $"\"{big.RelativePath}\" is over the 25 MiB limit. Pages won't accept this file; you can put it in R2 and link to it from there."));
     }
 
     internal static async Task<IReadOnlyCollection<Asset>> HashAllAsync(SiteScan scan, IProgress<PublishProgress> progress, CancellationToken ct)
@@ -141,7 +142,7 @@ public sealed class PagesPublisher(CloudflareApi api)
             async (file, token) =>
             {
                 assets.Add(new Asset(file, await SiteScanner.HashAsync(file.FullPath, token)));
-                progress.Report(new(PublishStage.Preparing, $"Dosyalar inceleniyor ({assets.Count}/{scan.Files.Count})", 0.15 * assets.Count / scan.Files.Count));
+                progress.Report(new(PublishStage.Preparing, T($"Dosyalar inceleniyor ({assets.Count}/{scan.Files.Count})", $"Checking files ({assets.Count}/{scan.Files.Count})"), 0.15 * assets.Count / scan.Files.Count));
             });
         return assets;
     }
@@ -248,5 +249,5 @@ internal sealed class Base64FileContent : HttpContent
         if (!held.IsEmpty) await stream.WriteAsync(held, ct);
     }
 
-    private static UserException Changed(Asset a) => new($"\"{a.File.RelativePath}\" yayın sırasında değişti. Kaydetme bitince yeniden yayınla.");
+    private static UserException Changed(Asset a) => new(T($"\"{a.File.RelativePath}\" yayın sırasında değişti. Kaydetme bitince yeniden yayınla.", $"\"{a.File.RelativePath}\" changed while publishing. Publish again once it has finished saving."));
 }

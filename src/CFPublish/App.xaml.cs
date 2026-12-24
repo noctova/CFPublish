@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using CFPublish.Core;
 using Microsoft.Win32;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -11,6 +12,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Lang.Use(SavedLanguage());
         ApplyPalette(Resources);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyPalette(Resources));
         DispatcherUnhandledException += OnUnhandled;
@@ -18,6 +20,13 @@ public partial class App : Application
         if (e.Args.Contains("--uninstall")) { ShutdownMode = ShutdownMode.OnExplicitShutdown; Installer.UninstallInteractive(); Shutdown(); return; }
         if (Installer.IsSetupFile) { new SetupWindow().Show(); return; }
         ShowMain();
+    }
+
+    /// <summary>Ayarlar okunamazsa program Windows'un diliyle açılır.</summary>
+    private static string SavedLanguage()
+    {
+        try { return new SettingsStore(AppState.DataDirectory).Load().Language; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
     }
 
     internal static void ShowMain()
@@ -30,7 +39,7 @@ public partial class App : Application
     private static void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         e.Handled = true;
-        ConfirmWindow.Info("Bir sorun oluştu", ErrorText.For(e.Exception));
+        ConfirmWindow.Info(T("Bir sorun oluştu", "Something went wrong"), ErrorText.For(e.Exception));
     }
 
     internal static void ApplyPalette(ResourceDictionary r)

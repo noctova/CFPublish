@@ -1,4 +1,5 @@
 using System.Windows;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -23,7 +24,7 @@ public partial class ConfirmWindow : Window
     /// <summary>Hedefte aynı adlı dosyalar varken sorar.</summary>
     public static Existing AskExisting(string body, IReadOnlyList<string> items)
     {
-        var w = Make(items.Count == 1 ? "Dosyanın üzerine yazılsın mı?" : $"{items.Count:N0} dosyanın üzerine yazılsın mı?", body, "Üzerine yaz", items, true, null);
+        var w = Make(items.Count == 1 ? T("Dosyanın üzerine yazılsın mı?", "Overwrite this file?") : T($"{FileCount(items.Count)}nın üzerine yazılsın mı?", $"Overwrite {FileCount(items.Count)}?"), body, T("Üzerine yaz", "Overwrite"), items, true, null);
         w.Skip.Visibility = Visibility.Visible;
         var answer = w.ShowDialog();
         return w._skipped ? Existing.Skip : answer == true ? Existing.Overwrite : Existing.Cancel;
@@ -34,7 +35,7 @@ public partial class ConfirmWindow : Window
 
     public static void Info(string title, string body)
     {
-        var w = Make(title, body, "Tamam", null, false, null);
+        var w = Make(title, body, T("Tamam", "OK"), null, false, null);
         w.No.Visibility = Visibility.Collapsed;
         w.Yes.IsDefault = w.Yes.IsCancel = true;
         w.ShowDialog();
@@ -50,7 +51,7 @@ public partial class ConfirmWindow : Window
         if (danger) w.Yes.Style = (Style)w.FindResource("Danger");
         if (items is { Count: > 0 })
         {
-            w.Items.Text = string.Join("\n", items.Take(8)) + (items.Count > 8 ? $"\nve {items.Count - 8:N0} dosya daha" : "");
+            w.Items.Text = string.Join("\n", items.Take(8)) + (items.Count > 8 ? T($"\nve {FileCount(items.Count - 8)} daha", $"\nand {FileCount(items.Count - 8)} more") : "");
             w.ListBox.Visibility = Visibility.Visible;
         }
         w.Loaded += (_, _) => w.No.Focus();

@@ -4,14 +4,14 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel>
       <StackPanel x:Name="Actions" DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal">
-        <Button x:Name="PaneButton" Style="{StaticResource IconButton}" Content="&#xE90C;" Margin="0,0,8,0" ToolTip="Bilgisayar panelini göster ya da gizle" AutomationProperties.Name="Bilgisayar paneli" Click="TogglePane"/>
-        <Button x:Name="DeleteButton" Style="{StaticResource Secondary}" Content="Sil" IsEnabled="False" Margin="0,0,10,0" Click="Delete"/>
-        <Button x:Name="DownloadButton" Style="{StaticResource Secondary}" Content="İndir" IsEnabled="False" Margin="0,0,10,0" Click="Download"/>
-        <Button x:Name="UploadButton" Style="{StaticResource Primary}" Content="Dosya yükle" Click="Pick"/>
+        <Button x:Name="PaneButton" Style="{StaticResource IconButton}" Content="&#xE90C;" Margin="0,0,8,0" ToolTip="{app:T 'Bilgisayar panelini göster ya da gizle', 'Show or hide the computer pane'}" AutomationProperties.Name="{app:T 'Bilgisayar paneli', 'Computer pane'}" Click="TogglePane"/>
+        <Button x:Name="DeleteButton" Style="{StaticResource Secondary}" Content="{app:T 'Sil', 'Delete'}" IsEnabled="False" Margin="0,0,10,0" Click="Delete"/>
+        <Button x:Name="DownloadButton" Style="{StaticResource Secondary}" Content="{app:T 'İndir', 'Download'}" IsEnabled="False" Margin="0,0,10,0" Click="Download"/>
+        <Button x:Name="UploadButton" Style="{StaticResource Primary}" Content="{app:T 'Dosya yükle', 'Upload'}" Click="Pick"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="Dosyalar" Style="{StaticResource Title}" Margin="0,0,22,0"/>
-        <RadioButton x:Name="TabLocal" Style="{StaticResource Nav}" Tag="&#xE977;" Content="Bilgisayar" GroupName="Source" Checked="SwitchSource"/>
+        <TextBlock Text="{app:T 'Dosyalar', 'Files'}" Style="{StaticResource Title}" Margin="0,0,22,0"/>
+        <RadioButton x:Name="TabLocal" Style="{StaticResource Nav}" Tag="&#xE977;" Content="{app:T 'Bilgisayar', 'Computer'}" GroupName="Source" Checked="SwitchSource"/>
         <RadioButton x:Name="TabR2" Style="{StaticResource Nav}" Tag="&#xE753;" Content="R2" GroupName="Source" Checked="SwitchSource"/>
         <RadioButton x:Name="TabPages" Style="{StaticResource Nav}" Tag="&#xE774;" Content="Site" GroupName="Source" Checked="SwitchSource"/>
       </StackPanel>
@@ -19,27 +19,27 @@
     <Grid Grid.Row="1" Margin="0,14,0,0">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="PaneColumn" Width="0"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" MinWidth="240"/></Grid.ColumnDefinitions>
     <views:LocalPane x:Name="Pane" Visibility="Collapsed"/>
-    <GridSplitter x:Name="Splitter" Grid.Column="1" Width="14" Background="Transparent" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext" Visibility="Collapsed" AutomationProperties.Name="Panel genişliği"/>
+    <GridSplitter x:Name="Splitter" Grid.Column="1" Width="14" Background="Transparent" HorizontalAlignment="Center" ResizeBehavior="PreviousAndNext" Visibility="Collapsed" AutomationProperties.Name="{app:T 'Panel genişliği', 'Pane width'}"/>
     <Grid Grid.Column="2">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <Grid x:Name="AddressBar" Margin="0,0,0,8">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel x:Name="NavButtons" Orientation="Horizontal">
-      <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="Geri (Alt+Sol)" AutomationProperties.Name="Geri" Click="Back"/>
-      <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="İleri (Alt+Sağ)" AutomationProperties.Name="İleri" Click="Forward"/>
-      <Button x:Name="UpButton" Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="Üst klasör (Alt+Yukarı)" AutomationProperties.Name="Üst klasör" Click="Up"/>
-      <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Yenile (F5)" AutomationProperties.Name="Yenile" Click="Refresh"/>
+      <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" ToolTip="{app:T 'Geri (Alt+Sol)', 'Back (Alt+Left)'}" AutomationProperties.Name="{app:T 'Geri', 'Back'}" Click="Back"/>
+      <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="{app:T 'İleri (Alt+Sağ)', 'Forward (Alt+Right)'}" AutomationProperties.Name="{app:T 'İleri', 'Forward'}" Click="Forward"/>
+      <Button x:Name="UpButton" Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="{app:T 'Üst klasör (Alt+Yukarı)', 'Parent folder (Alt+Up)'}" AutomationProperties.Name="{app:T 'Üst klasör', 'Parent folder'}" Click="Up"/>
+      <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="{app:T 'Yenile (F5)', 'Refresh (F5)'}" AutomationProperties.Name="{app:T 'Yenile', 'Refresh'}" Click="Refresh"/>
       </StackPanel>
       <ComboBox x:Name="Picker" Grid.Column="1" MinWidth="120" MaxWidth="420" Margin="8,0,0,0" SelectionChanged="PickItem"/>
       <Grid x:Name="FilterBox" Grid.Column="3" Width="210" Margin="8,0,0,0">
-        <TextBox x:Name="Filter" VerticalContentAlignment="Center" TextChanged="OnFilter" PreviewKeyDown="FilterKey" AutomationProperties.Name="Bu klasörde ara" ToolTip="Bu klasörde ara (Ctrl+F)"/>
-        <TextBlock x:Name="FilterHint" Text="Bu klasörde ara" Style="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="13,0,0,0" TextWrapping="NoWrap"/>
+        <TextBox x:Name="Filter" VerticalContentAlignment="Center" TextChanged="OnFilter" PreviewKeyDown="FilterKey" AutomationProperties.Name="{app:T 'Bu klasörde ara', 'Search this folder'}" ToolTip="{app:T 'Bu klasörde ara (Ctrl+F)', 'Search this folder (Ctrl+F)'}"/>
+        <TextBlock x:Name="FilterHint" Text="{app:T 'Bu klasörde ara', 'Search this folder'}" Style="{StaticResource Muted}" IsHitTestVisible="False" VerticalAlignment="Center" Margin="13,0,0,0" TextWrapping="NoWrap"/>
       </Grid>
       <Border x:Name="CrumbBox" Grid.Column="2" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Margin="8,0,0,0" MinHeight="36" MouseLeftButtonDown="EditAddress">
         <Grid>
           <WrapPanel x:Name="Crumbs" Margin="10,5" VerticalAlignment="Center"/>
-          <TextBox x:Name="Address" Visibility="Collapsed" KeyDown="AddressKey" LostKeyboardFocus="AddressLost" AutomationProperties.Name="Adres"/>
+          <TextBox x:Name="Address" Visibility="Collapsed" KeyDown="AddressKey" LostKeyboardFocus="AddressLost" AutomationProperties.Name="{app:T 'Adres', 'Address'}"/>
         </Grid>
       </Border>
     </Grid>
@@ -48,14 +48,14 @@
       <StackPanel>
         <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}"/>
         <TextBlock x:Name="EmptyText" Style="{StaticResource Muted}" Margin="0,6,0,16"/>
-        <Button x:Name="EmptyButton" Style="{StaticResource Primary}" Content="Ayarları aç" HorizontalAlignment="Left" Click="OpenSettings"/>
+        <Button x:Name="EmptyButton" Style="{StaticResource Primary}" Content="{app:T 'Ayarları aç', 'Open Settings'}" HorizontalAlignment="Left" Click="OpenSettings"/>
       </StackPanel>
     </Border>
 
     <Grid Grid.Row="1">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <ScrollViewer x:Name="Sidebar" Width="216" Margin="0,0,12,0" VerticalScrollBarVisibility="Auto" Focusable="False">
-      <ItemsControl x:Name="ShortcutList" Focusable="False" AutomationProperties.Name="Kısayollar">
+      <ItemsControl x:Name="ShortcutList" Focusable="False" AutomationProperties.Name="{app:T 'Kısayollar', 'Shortcuts'}">
         <ItemsControl.Resources>
           <DataTemplate DataType="{x:Type app:ShortcutHeader}"><TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="NoWrap" Margin="12,12,0,4">
             <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Muted}"><Style.Triggers>
@@ -88,7 +88,7 @@
         </Grid>
         <ListView x:Name="Files" Grid.Row="1" TextSearch.TextPath="Name" ContextMenuOpening="OpenMenu" FocusVisualStyle="{x:Null}" BorderThickness="0" Background="Transparent" SelectionMode="Extended" HorizontalContentAlignment="Stretch"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
-                  ItemTemplate="{StaticResource FileRowTemplate}" ItemContainerStyle="{StaticResource FileRowItem}" SelectionChanged="OnSelection" MouseDoubleClick="OnDoubleClick" AutomationProperties.Name="Dosya listesi">
+                  ItemTemplate="{StaticResource FileRowTemplate}" ItemContainerStyle="{StaticResource FileRowItem}" SelectionChanged="OnSelection" MouseDoubleClick="OnDoubleClick" AutomationProperties.Name="{app:T 'Dosya listesi', 'File list'}">
         </ListView>
         <TextBlock x:Name="ListMessage" Grid.Row="1" Style="{StaticResource Muted}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" MaxWidth="440" IsHitTestVisible="False"/>
         <Border x:Name="DropHint" Grid.RowSpan="2" Style="{StaticResource DropFrame}"><Border Style="{StaticResource DropLabel}"><TextBlock x:Name="DropText" Style="{StaticResource DropLabelText}"/></Border></Border>
@@ -100,11 +100,11 @@
 
     <StackPanel Grid.Row="2" Margin="2,12,0,0">
       <DockPanel x:Name="Work" Visibility="Collapsed">
-        <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Durdur" Margin="16,0,0,0" Click="Cancel"/>
+        <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="{app:T 'Durdur', 'Stop'}" Margin="16,0,0,0" Click="Cancel"/>
         <ProgressBar x:Name="Bar" Style="{StaticResource Bar}" VerticalAlignment="Center"/>
       </DockPanel>
       <DockPanel Margin="0,6,0,0">
-        <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Daha fazla göster" Visibility="Collapsed" Click="More"/>
+        <Button x:Name="MoreButton" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="{app:T 'Daha fazla göster', 'Show more'}" Visibility="Collapsed" Click="More"/>
         <TextBlock x:Name="CountText" DockPanel.Dock="Right" Style="{StaticResource Muted}" Margin="16,0,0,0"/>
         <TextBlock x:Name="Status" Style="{StaticResource Muted}" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>

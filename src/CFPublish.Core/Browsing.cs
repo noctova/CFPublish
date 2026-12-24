@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -40,7 +41,7 @@ public sealed class NavHistory(string start)
 internal static class BrowseOrder
 {
     // "2" < "10": Windows Gezgini gibi sayıya göre sıralar.
-    private static readonly CompareInfo Compare = new CultureInfo("tr-TR").CompareInfo;
+    private static CompareInfo Compare => Lang.Culture.CompareInfo;
     public static List<BrowseEntry> Sort(IEnumerable<BrowseEntry> entries)
     {
         var list = entries.ToList();
@@ -52,7 +53,7 @@ internal static class BrowseOrder
     {
         var crumbs = new List<(string, string)> { (rootText, rootPath) };
         var at = rootPath;
-        foreach (var part in rest.Split('/').SkipLast(1)) { at += part + "/"; crumbs.Add((part.Length == 0 ? "(adsız)" : part, at)); }
+        foreach (var part in rest.Split('/').SkipLast(1)) { at += part + "/"; crumbs.Add((part.Length == 0 ? T("(adsız)", "(unnamed)") : part, at)); }
         return crumbs;
     }
 }
@@ -64,7 +65,7 @@ public sealed class LocalSource : IBrowseSource
         if (path.Length == 0)
             return new BrowsePage([.. DriveInfo.GetDrives().Select(Drive).OfType<BrowseEntry>()]);
         var dir = new DirectoryInfo(path);
-        if (!dir.Exists) throw new UserException($"Klasör bulunamadı: {path}");
+        if (!dir.Exists) throw new UserException(T($"Klasör bulunamadı: {path}", $"Folder not found: {path}"));
         var entries = new List<BrowseEntry>();
         try
         {
@@ -75,7 +76,7 @@ public sealed class LocalSource : IBrowseSource
                 entries.Add(new(e.Name, e.FullName, e is DirectoryInfo, e is FileInfo f && f.Exists ? f.Length : null, e.LastWriteTime));
             }
         }
-        catch (UnauthorizedAccessException ex) { throw new UserException("Bu klasörü açma iznin yok.", ex); }
+        catch (UnauthorizedAccessException ex) { throw new UserException(T("Bu klasörü açma iznin yok.", "You don't have permission to open this folder."), ex); }
         return new BrowsePage(BrowseOrder.Sort(entries));
     }, ct);
 
@@ -85,7 +86,7 @@ public sealed class LocalSource : IBrowseSource
         {
             if (!d.IsReady) return null;
             var letter = d.Name.TrimEnd('\\');
-            return new(d.VolumeLabel.Length > 0 ? $"{d.VolumeLabel} ({letter})" : $"Yerel disk ({letter})", d.Name, true, null, null, $"{d.AvailableFreeSpace / 1073741824.0:N0} GB boş");
+            return new(d.VolumeLabel.Length > 0 ? $"{d.VolumeLabel} ({letter})" : T($"Yerel disk ({letter})", $"Local disk ({letter})"), d.Name, true, null, null, T($"{N((long)(d.AvailableFreeSpace / 1073741824.0))} GB boş", $"{N((long)(d.AvailableFreeSpace / 1073741824.0))} GB free"));
         }
         // Sürücü tam bu sırada çıkarılmış ya da kilitli olabilir.
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
@@ -98,7 +99,7 @@ public sealed class LocalSource : IBrowseSource
         var crumbs = new List<(string, string)>();
         for (string? p = path; !string.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
             crumbs.Insert(0, (Path.GetFileName(p) is { Length: > 0 } n ? n : p.TrimEnd('\\'), p));
-        crumbs.Insert(0, ("Bu bilgisayar", ""));
+        crumbs.Insert(0, (T("Bu bilgisayar", "This PC"), ""));
         return crumbs;
     }
 
@@ -107,10 +108,10 @@ public sealed class LocalSource : IBrowseSource
         typed = Environment.ExpandEnvironmentVariables(typed.Trim().Trim('"'));
         if (typed.Length == 0) return "";
         if (typed.Length == 2 && typed[1] == ':') typed += "\\";
-        if (!Path.IsPathFullyQualified(typed)) throw new UserException("Tam bir klasör yolu yaz, örneğin D:\\Belgeler.");
+        if (!Path.IsPathFullyQualified(typed)) throw new UserException(T("Tam bir klasör yolu yaz, örneğin D:\\Belgeler.", "Type a full folder path, for example D:\\Documents."));
         var full = Path.GetFullPath(typed);
         if (File.Exists(full)) return Path.GetDirectoryName(full);
-        if (!Directory.Exists(full)) throw new UserException($"Klasör bulunamadı: {full}");
+        if (!Directory.Exists(full)) throw new UserException(T($"Klasör bulunamadı: {full}", $"Folder not found: {full}"));
         return Path.GetPathRoot(full) == full ? full : Path.TrimEndingDirectorySeparator(full);
     }
 }
@@ -121,8 +122,8 @@ public sealed class R2Source(Func<R2Client> client, string bucket) : IBrowseSour
     {
         var page = await client().ListAsync(path, continuation, false, ct);
         return new([
-            .. page.Folders.Select(f => new BrowseEntry(f[path.Length..^1] is { Length: > 0 } n ? n : "(adsız)", f, true, null, null)),
-            .. page.Objects.Select(o => new BrowseEntry(o.Key.Length == path.Length ? "(klasör işareti)" : o.Key[path.Length..], o.Key, false, o.Size, o.LastModified, CanOpen: false))], page.Next);
+            .. page.Folders.Select(f => new BrowseEntry(f[path.Length..^1] is { Length: > 0 } n ? n : T("(adsız)", "(unnamed)"), f, true, null, null)),
+            .. page.Objects.Select(o => new BrowseEntry(o.Key.Length == path.Length ? T("(klasör işareti)", "(folder marker)") : o.Key[path.Length..], o.Key, false, o.Size, o.LastModified, CanOpen: false))], page.Next);
     }
 
     public string? Parent(string path) => path.Length == 0 ? null : path[..(path[..^1].LastIndexOf('/') + 1)];
@@ -176,11 +177,11 @@ public sealed class SiteSource(Func<ISite> getSite, string project, PublishRecor
         var list = await site.ListDeploymentsAsync(page, ct);
         var entries = list.Select(d =>
         {
-            var title = d.CreatedOn.ToLocalTime().ToString("d MMMM yyyy HH:mm", new CultureInfo("tr-TR"));
+            var title = d.CreatedOn.ToLocalTime().ToString("d MMMM yyyy HH:mm", Culture);
             _titles[d.Id] = title;
             var has = records.Load(d.Id) is not null;
-            var state = d.Id == live ? "Şu an yayında" : d.Status is "failure" ? "Başarısız" : null;
-            var note = string.Join(", ", new[] { state, has ? null : "dosya listesi yok" }.Where(x => x is not null));
+            var state = d.Id == live ? T("Şu an yayında", "Live now") : d.Status is "failure" ? T("Başarısız", "Failed") : null;
+            var note = string.Join(", ", new[] { state, has ? null : T("dosya listesi yok", "no file list") }.Where(x => x is not null));
             return new BrowseEntry(title, d.Id + "/", true, null, null, note, has, d.Url);
         }).ToList();
         return new(entries, list.Count == 10 ? (page + 1).ToString(CultureInfo.InvariantCulture) : null);
@@ -189,7 +190,7 @@ public sealed class SiteSource(Func<ISite> getSite, string project, PublishRecor
     private List<BrowseEntry> Files(string path)
     {
         var slash = path.IndexOf('/');
-        var record = records.Load(path[..slash]) ?? throw new UserException("Bu yayının dosya listesi bu bilgisayarda yok.");
+        var record = records.Load(path[..slash]) ?? throw new UserException(T("Bu yayının dosya listesi bu bilgisayarda yok.", "The file list for this deployment isn't on this computer."));
         var prefix = path[(slash + 1)..];
         var inside = record.Files.Where(f => f.Path.StartsWith(prefix, StringComparison.Ordinal)).Select(f => (f, Tail: f.Path[prefix.Length..])).ToList();
         return BrowseOrder.Sort([

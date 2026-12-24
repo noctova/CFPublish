@@ -1,14 +1,14 @@
-<Window x:Class="CFPublish.SetupWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="CFPublish Kurulumu" Width="460" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Icon="Assets/cfpublish.ico"
+<Window x:Class="CFPublish.SetupWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="clr-namespace:CFPublish"
+        Title="{app:T 'CFPublish Kurulumu', 'CFPublish Setup'}" Width="460" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen" Icon="Assets/cfpublish.ico"
         Background="{DynamicResource PageBg}" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
   <StackPanel Margin="34,30,34,30">
     <Image Source="{StaticResource Logo}" Width="68" Height="68" HorizontalAlignment="Left"/>
-    <TextBlock Text="CFPublish'i kur" Style="{StaticResource Title}" Margin="0,18,0,6"/>
-    <TextBlock x:Name="Info" Style="{StaticResource Muted}" FontSize="14" Text="Yönetici izni ya da başka bir program gerekmez. Yalnızca senin Windows hesabına kurulur; istediğinde Windows Ayarları'ndan kaldırabilirsin."/>
-    <CheckBox x:Name="Desktop" Content="Masaüstüne kısayol ekle" IsChecked="True" Margin="0,18,0,0"/>
+    <TextBlock Text="{app:T 'CFPublish\'i kur', 'Install CFPublish'}" Style="{StaticResource Title}" Margin="0,18,0,6"/>
+    <TextBlock x:Name="Info" Style="{StaticResource Muted}" FontSize="14" Text="{app:T 'Yönetici izni ya da başka bir program gerekmez. Yalnızca senin Windows hesabına kurulur; istediğinde Windows Ayarları\'ndan kaldırabilirsin.', 'No administrator rights or other software needed. It installs only for your Windows account, and you can remove it any time from Windows Settings.'}"/>
+    <CheckBox x:Name="Desktop" Content="{app:T 'Masaüstüne kısayol ekle', 'Add a desktop shortcut'}" IsChecked="True" Margin="0,18,0,0"/>
     <StackPanel Orientation="Horizontal" Margin="0,22,0,0">
-      <Button x:Name="InstallButton" Style="{StaticResource Primary}" Content="Kur ve aç" FontSize="16" Padding="26,12" Click="Install"/>
-      <Button x:Name="RunButton" Style="{StaticResource Secondary}" Content="Kurmadan aç" Margin="10,0,0,0" Click="Run"/>
+      <Button x:Name="InstallButton" Style="{StaticResource Primary}" Content="{app:T 'Kur ve aç', 'Install and open'}" FontSize="16" Padding="26,12" Click="Install"/>
+      <Button x:Name="RunButton" Style="{StaticResource Secondary}" Content="{app:T 'Kurmadan aç', 'Open without installing'}" Margin="10,0,0,0" Click="Run"/>
     </StackPanel>
   </StackPanel>
 </Window>

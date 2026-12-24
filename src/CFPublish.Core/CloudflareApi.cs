@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -48,10 +49,10 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
             try { result = await GetAsync("/user/tokens/verify", ct); }
             catch (CloudflareException inner) when (!inner.IsTransient)
             {
-                throw new UserException("Cloudflare bu API anahtarını kabul etmedi. Anahtarı ve Hesap Kimliği'ni kontrol et.", inner);
+                throw new UserException(T("Cloudflare bu API anahtarını kabul etmedi. Anahtarı ve Hesap Kimliği'ni kontrol et.", "Cloudflare didn't accept this API token. Check the token and the Account ID."), inner);
             }
         }
-        if (Text(result, "status") != "active") throw new UserException("Bu API anahtarı etkin değil ya da süresi dolmuş.");
+        if (Text(result, "status") != "active") throw new UserException(T("Bu API anahtarı etkin değil ya da süresi dolmuş.", "This API token is inactive or has expired."));
         return _tokenId = Text(result, "id");
     }
 
@@ -131,7 +132,7 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
             try { root = JsonDocument.Parse(text).RootElement; } catch (JsonException) { }
             if (root.ValueKind != JsonValueKind.Object)
                 throw new CloudflareException(response.IsSuccessStatusCode ? HttpStatusCode.BadGateway : response.StatusCode, "",
-                    $"Cloudflare beklenmeyen bir yanıt verdi (HTTP {(int)response.StatusCode}).");
+                    T($"Cloudflare beklenmeyen bir yanıt verdi (HTTP {(int)response.StatusCode}).", $"Cloudflare returned an unexpected response (HTTP {(int)response.StatusCode})."));
             if (!response.IsSuccessStatusCode || !root.TryGetProperty("success", out var ok) || ok.ValueKind != JsonValueKind.True)
                 throw ToError(response.StatusCode, root);
             return (root.TryGetProperty("result", out var result) ? result : default,
@@ -148,14 +149,14 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
             code = Text(errors[0], "code");
             message = Text(errors[0], "message");
         }
-        var detail = message.Length > 0 ? $" Cloudflare'in açıklaması: {message}{(code.Length > 0 ? $" ({code})" : "")}" : "";
+        var detail = message.Length > 0 ? T($" Cloudflare'in açıklaması: {message}{(code.Length > 0 ? $" ({code})" : "")}", $" Cloudflare's explanation: {message}{(code.Length > 0 ? $" ({code})" : "")}") : "";
         return new CloudflareException(status, code, status switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-                "Anahtarın bu işlem için izni yok. Gereken izinler: Pages Write, Workers Scripts Write ve Workers R2 Storage Write." + detail,
-            HttpStatusCode.NotFound => "Cloudflare bunu bulamadı. Ayarlardaki Hesap Kimliği'ni ve adları kontrol et." + detail,
-            HttpStatusCode.TooManyRequests => "Cloudflare istek sınırına ulaşıldı. Birkaç dakika sonra yeniden dene.",
-            _ => $"Cloudflare işlemi kabul etmedi (HTTP {(int)status})." + detail,
+                T("Anahtarın bu işlem için izni yok. Gereken izinler: Pages Write, Workers Scripts Write ve Workers R2 Storage Write.", "The token doesn't have permission for this. It needs: Pages Write, Workers Scripts Write and Workers R2 Storage Write.") + detail,
+            HttpStatusCode.NotFound => T("Cloudflare bunu bulamadı. Ayarlardaki Hesap Kimliği'ni ve adları kontrol et.", "Cloudflare couldn't find this. Check the Account ID in Settings and the names.") + detail,
+            HttpStatusCode.TooManyRequests => T("Cloudflare istek sınırına ulaşıldı. Birkaç dakika sonra yeniden dene.", "Cloudflare's request limit was reached. Try again in a few minutes."),
+            _ => T($"Cloudflare işlemi kabul etmedi (HTTP {(int)status}).", $"Cloudflare rejected the request (HTTP {(int)status}).") + detail,
         });
     }
 

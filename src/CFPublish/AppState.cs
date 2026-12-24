@@ -1,4 +1,5 @@
 using CFPublish.Core;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -14,22 +15,35 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
     public event Action? Changed;
 
     /// <summary>Süren bir yayın ya da yükleme varken pencere kapatılmadan önce sorulur.</summary>
-    public string? BusyWith => _busy.Count == 0 ? null : string.Join(" ve ", _busy);
+    public string? BusyWith => _busy.Count == 0 ? null : string.Join(T(" ve ", " and "), _busy);
     private readonly List<string> _busy = [];
     public event Action? BusyChanged;
     public void Begin(string work) { _busy.Add(work); BusyChanged?.Invoke(); }
     public void End(string work) { _busy.Remove(work); BusyChanged?.Invoke(); }
 
+    /// <summary>Bu nesnenin yerine yenisi geçince süren liste isteğinin sonucu kullanılmaz ve kaydedilmez.</summary>
+    public void Retire() => _catalog++;
+
+    public static string DataDirectory
+    {
+        get
+        {
+#if DEBUG
+            // Yalnızca geliştirme derlemesinde: ayrı veri klasörü. Yayımlanan sürümde bulunmaz.
+            if (Environment.GetEnvironmentVariable("CFPUBLISH_DATA") is { } test) return test;
+#endif
+            return SettingsStore.DefaultDirectory;
+        }
+    }
+
     public static AppState Create()
     {
-        var directory = SettingsStore.DefaultDirectory;
         var endpoints = Endpoints.Default;
 #if DEBUG
-        // Yalnızca geliştirme derlemesinde: sahte sunucu ve ayrı veri klasörü. Yayımlanan sürümde bulunmaz.
-        directory = Environment.GetEnvironmentVariable("CFPUBLISH_DATA") ?? directory;
+        // Yalnızca geliştirme derlemesinde: sahte sunucu. Yayımlanan sürümde bulunmaz.
         if (Environment.GetEnvironmentVariable("CFPUBLISH_FAKE") is { } url) endpoints = new Endpoints(url + "/api", (_, _) => url);
 #endif
-        return new AppState(new SettingsStore(directory), endpoints);
+        return new AppState(new SettingsStore(DataDirectory), endpoints);
     }
 
     public PublishRecords Records { get; } = new(Path.Combine(store.Directory, "yayinlar"));
@@ -40,7 +54,7 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
 
     public CloudflareApi Api()
     {
-        _token ??= Store.LoadToken() ?? throw new UserException("Önce ayarlardan API anahtarını gir.");
+        _token ??= Store.LoadToken() ?? throw new UserException(T("Önce ayarlardan API anahtarını gir.", "Enter the API token in Settings first."));
         return _api ??= new CloudflareApi(_token, Settings.AccountId, Endpoints);
     }
 
@@ -67,7 +81,7 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
     {
         if (!HasAccount) return;
         var id = ++_catalog;
-        SitesNote = BucketsNote = "Liste alınıyor…";
+        SitesNote = BucketsNote = T("Liste alınıyor…", "Getting the list…");
         CatalogChanged?.Invoke();
         var sites = new List<SiteTarget>();
         var notes = new List<string>();
@@ -78,16 +92,16 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
         try { api = Api(); } catch (UserException ex) { SitesNote = BucketsNote = ex.Message; CatalogChanged?.Invoke(); return; }
         IReadOnlyList<SiteTarget> workers = [];
         await Task.WhenAll(
-            Try(async () => sites.AddRange((await api.ListProjectsAsync(CancellationToken.None)).Select(p => new SiteTarget(SiteTarget.Pages, p.Name, p.PrimaryDomain))), ex => notes.Add("Pages projeleri alınamadı: " + ErrorText.For(ex))),
+            Try(async () => sites.AddRange((await api.ListProjectsAsync(CancellationToken.None)).Select(p => new SiteTarget(SiteTarget.Pages, p.Name, p.PrimaryDomain))), ex => notes.Add(T("Pages projeleri alınamadı: ", "Couldn't get the Pages projects: ") + ErrorText.For(ex))),
             Try(async () => workers = await WorkerSite.ListAsync(api, CancellationToken.None), ex => notes.Add(ex is CloudflareException { IsAuth: true }
-                ? "Worker siteleri görülemedi. Cloudflare'de API anahtarına Workers Scripts Write iznini ekle, sonra listeyi yenile." : "Worker siteleri alınamadı: " + ErrorText.For(ex))),
-            Try(async () => buckets = await api.ListBucketsAsync(Settings.Jurisdiction, CancellationToken.None), ex => bucketsNote = "Bucket listesi alınamadı: " + ErrorText.For(ex)));
+                ? T("Worker siteleri görülemedi. Cloudflare'de API anahtarına Workers Scripts Write iznini ekle, sonra listeyi yenile.", "Couldn't see your Worker sites. Add the Workers Scripts Write permission to the API token in Cloudflare, then refresh the list.") : T("Worker siteleri alınamadı: ", "Couldn't get the Worker sites: ") + ErrorText.For(ex))),
+            Try(async () => buckets = await api.ListBucketsAsync(Settings.Jurisdiction, CancellationToken.None), ex => bucketsNote = T("Bucket listesi alınamadı: ", "Couldn't get the bucket list: ") + ErrorText.For(ex)));
         if (id != _catalog) return;
         sites.AddRange(workers);
-        if (sites.Count == 0) notes.Insert(0, "Bu hesapta Pages projesi ya da Worker görünmüyor.");
+        if (sites.Count == 0) notes.Insert(0, T("Bu hesapta Pages projesi ya da Worker görünmüyor.", "No Pages projects or Workers were found in this account."));
         (Sites, Buckets) = (sites, buckets);
         SitesNote = string.Join(" ", notes);
-        BucketsNote = bucketsNote.Length > 0 ? bucketsNote : buckets.Count == 0 ? "Bu veri bölgesinde bucket yok." : "";
+        BucketsNote = bucketsNote.Length > 0 ? bucketsNote : buckets.Count == 0 ? T("Bu veri bölgesinde bucket yok.", "There are no buckets in this data location.") : "";
         // Tek seçenek varsa kullanıcıya sormaya gerek yok.
         if (Settings.ProjectName.Length == 0 && sites.Where(s => s.CanPublish).ToList() is [var only]) { Settings.SelectSite(only.Kind, only.Name); Save(Settings); }
         if (Settings.Bucket.Length == 0 && buckets.Count == 1) SelectBucket(buckets[0]);
@@ -130,15 +144,14 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
 
 internal static class Format
 {
-    private static readonly System.Globalization.CultureInfo Tr = new("tr-TR");
     public static string Size(long bytes) => bytes switch
     {
         < 1024 => $"{bytes} B",
-        < 1024 * 1024 => string.Create(Tr, $"{bytes / 1024.0:0.#} KB"),
-        < 1024L * 1024 * 1024 => string.Create(Tr, $"{bytes / 1048576.0:0.#} MB"),
-        _ => string.Create(Tr, $"{bytes / 1073741824.0:0.##} GB"),
+        < 1024 * 1024 => string.Create(Culture, $"{bytes / 1024.0:0.#} KB"),
+        < 1024L * 1024 * 1024 => string.Create(Culture, $"{bytes / 1048576.0:0.#} MB"),
+        _ => string.Create(Culture, $"{bytes / 1073741824.0:0.##} GB"),
     };
-    public static string Date(DateTimeOffset d) => d.ToLocalTime().ToString("d MMM yyyy HH:mm", Tr);
+    public static string Date(DateTimeOffset d) => d.ToLocalTime().ToString("d MMM yyyy HH:mm", Culture);
 }
 
 internal static class Shell

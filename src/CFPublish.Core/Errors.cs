@@ -1,4 +1,5 @@
 using System.Net;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Core;
 
@@ -18,10 +19,10 @@ public static class ErrorText
     public static string For(Exception ex) => ex switch
     {
         UserException => ex.Message,
-        HttpRequestException => "Cloudflare'e ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.",
-        TimeoutException => "Cloudflare zamanında yanıt vermedi. Biraz sonra yeniden dene.",
-        UnauthorizedAccessException or IOException => "Dosya okunamadı ya da yazılamadı: " + ex.Message,
-        _ => "Beklenmeyen bir hata oluştu: " + ex.Message,
+        HttpRequestException => T("Cloudflare'e ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.", "Couldn't reach Cloudflare. Check your internet connection and try again."),
+        TimeoutException => T("Cloudflare zamanında yanıt vermedi. Biraz sonra yeniden dene.", "Cloudflare didn't respond in time. Try again in a little while."),
+        UnauthorizedAccessException or IOException => T("Dosya okunamadı ya da yazılamadı: ", "The file couldn't be read or written: ") + ex.Message,
+        _ => T("Beklenmeyen bir hata oluştu: ", "Something unexpected went wrong: ") + ex.Message,
     };
 }
 

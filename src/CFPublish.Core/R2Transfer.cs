@@ -1,3 +1,5 @@
+using static CFPublish.Core.Lang;
+
 namespace CFPublish.Core;
 
 /// <summary>Bir R2 dosyasını baştan sona okur. Bağlantı koparsa kaldığı yerden sürdürür; dosya bu sırada değişirse durur.</summary>
@@ -26,7 +28,7 @@ public sealed class R2Reader(R2Client client, string key) : IAsyncDisposable, ID
                     Dispose();
                     (_response, _body, var head) = await client.OpenAsync(key, Position, _head?.ETag, ct);
                     _head ??= head;
-                    if (head.Size != _head.Size) throw new UserException($"Dosya indirilirken değişti: {key}");
+                    if (head.Size != _head.Size) throw new UserException(T($"Dosya indirilirken değişti: {key}", $"The file changed while it was being downloaded: {key}"));
                     _opened = Position;
                     if (Position >= _head.Size) continue;
                 }
@@ -35,7 +37,7 @@ public sealed class R2Reader(R2Client client, string key) : IAsyncDisposable, ID
                 int n;
                 try { n = await _body.ReadAsync(buffer, timeout.Token); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(); }
-                if (n == 0) throw new HttpRequestException("Bağlantı erken kapandı.");
+                if (n == 0) throw new HttpRequestException(T("Bağlantı erken kapandı.", "The connection closed early."));
                 _opened = Position += n;
                 return n;
             }
@@ -43,7 +45,7 @@ public sealed class R2Reader(R2Client client, string key) : IAsyncDisposable, ID
             {
                 Dispose();
             }
-            catch (IOException ex) when (!ct.IsCancellationRequested) { Dispose(); throw new HttpRequestException("Bağlantı koptu.", ex); }
+            catch (IOException ex) when (!ct.IsCancellationRequested) { Dispose(); throw new HttpRequestException(T("Bağlantı koptu.", "The connection was lost."), ex); }
             await Task.Delay(Retry.BaseDelay * Math.Pow(2, attempt - 1), ct);
         }
     }
@@ -129,7 +131,7 @@ public static class MovePlanner
     public static async Task<IReadOnlyList<MoveItem>> PlanAsync(R2Client client, IEnumerable<R2Object> files, IEnumerable<string> folders, string target, CancellationToken ct)
     {
         var chosen = folders.ToList();
-        if (chosen.FirstOrDefault(f => target.StartsWith(f, StringComparison.Ordinal)) is { } self) throw new UserException($"\"{self.TrimEnd('/')}\" klasörü kendi içine taşınamaz.");
+        if (chosen.FirstOrDefault(f => target.StartsWith(f, StringComparison.Ordinal)) is { } self) throw new UserException(T($"\"{self.TrimEnd('/')}\" klasörü kendi içine taşınamaz.", $"The folder \"{self.TrimEnd('/')}\" can't be moved into itself."));
         var items = files.Select(f => new MoveItem(f.Key, target + f.Key[(f.Key.TrimEnd('/').LastIndexOf('/') + 1)..], f.Size)).ToList();
         foreach (var folder in chosen)
         {
@@ -137,7 +139,7 @@ public static class MovePlanner
             items.AddRange((await client.ListAllAsync(folder, ct)).Select(o => new MoveItem(o.Key, target + o.Key[parent..], o.Size)));
         }
         items = [.. items.DistinctBy(i => i.Source).Where(i => i.Source != i.Target)];
-        if (items.GroupBy(i => i.Target).FirstOrDefault(g => g.Count() > 1) is { } same) throw new UserException($"İki dosya aynı ada taşınırdı: {same.Key}");
+        if (items.GroupBy(i => i.Target).FirstOrDefault(g => g.Count() > 1) is { } same) throw new UserException(T($"İki dosya aynı ada taşınırdı: {same.Key}", $"Two files would end up with the same name: {same.Key}"));
         return items;
     }
 }

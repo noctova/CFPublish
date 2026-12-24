@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using CFPublish.Core;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish;
 
@@ -20,15 +21,15 @@ public sealed class Shortcut(string name, string path, string icon, string tip) 
 public static class Shortcuts
 {
     // Yollar Windows'tan sorulur; klasörler OneDrive'a ya da başka diske taşınmış olabilir.
-    private static readonly (string Name, string Icon, Guid Id)[] Known =
+    private static (string Name, string Icon, Guid Id)[] Known =>
     [
-        ("Masaüstü", "\uE7F4", new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")),
-        ("İndirilenler", "\uE896", new("374DE290-123F-4565-9164-39C4925E467B")),
-        ("Belgeler", "\uE8A5", new("FDD39AD0-238F-46AF-ADB4-6C85480369C7")),
-        ("Resimler", "\uE8B9", new("33E28130-4E1E-4676-835A-98395C3BC3BB")),
-        ("Müzik", "\uE8D6", new("4BD8D571-6D19-48D3-BE97-422220080E43")),
-        ("Videolar", "\uE714", new("18989B1D-99B5-455B-841C-AB7C74E4DDFC")),
-        ("Kullanıcı klasörü", "\uE77B", new("5E6C858F-0E22-4760-9AFE-EA3317B67173")),
+        (T("Masaüstü", "Desktop"), "\uE7F4", new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641")),
+        (T("İndirilenler", "Downloads"), "\uE896", new("374DE290-123F-4565-9164-39C4925E467B")),
+        (T("Belgeler", "Documents"), "\uE8A5", new("FDD39AD0-238F-46AF-ADB4-6C85480369C7")),
+        (T("Resimler", "Pictures"), "\uE8B9", new("33E28130-4E1E-4676-835A-98395C3BC3BB")),
+        (T("Müzik", "Music"), "\uE8D6", new("4BD8D571-6D19-48D3-BE97-422220080E43")),
+        (T("Videolar", "Videos"), "\uE714", new("18989B1D-99B5-455B-841C-AB7C74E4DDFC")),
+        (T("Kullanıcı klasörü", "User folder"), "\uE77B", new("5E6C858F-0E22-4760-9AFE-EA3317B67173")),
     ];
 
     /// <summary>Diskleri yoklar, bu yüzden arayüz dışında çağrılır. Bulunmayan klasörler listelenmez.</summary>
@@ -41,9 +42,9 @@ public static class Shortcuts
             .Select(d => new Shortcut(d.Name, d.Path, "\uEDA2", $"{d.Path}  {d.Note}".TrimEnd())).ToList();
         List<object> list = [];
         void Add(string title, List<Shortcut> items) { if (items.Count > 0) { list.Add(new ShortcutHeader(title)); list.AddRange(items); } }
-        Add("Hızlı erişim", await folders);
-        Add("Site klasörleri", await siteFolders);
-        Add("Sürücüler", drives);
+        Add(T("Hızlı erişim", "Quick access"), await folders);
+        Add(T("Site klasörleri", "Site folders"), await siteFolders);
+        Add(T("Sürücüler", "Drives"), drives);
         return list;
     }
 

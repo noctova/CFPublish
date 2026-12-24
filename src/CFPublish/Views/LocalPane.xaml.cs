@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using CFPublish.Core;
+using static CFPublish.Core.Lang;
 
 namespace CFPublish.Views;
 
@@ -63,7 +64,7 @@ public partial class LocalPane : UserControl
             if (id != _load) return;
             _rows.Clear();
             foreach (var entry in page.Entries) _rows.Add(new(entry));
-            Message.Text = _rows.Count == 0 ? "Bu klasör boş." : "";
+            Message.Text = _rows.Count == 0 ? T("Bu klasör boş.", "This folder is empty.") : "";
         }
         catch (Exception ex) { if (id == _load) { _rows.Clear(); Message.Text = ErrorText.For(ex); } }
     }
@@ -102,7 +103,7 @@ public partial class LocalPane : UserControl
     {
         if (row.IsFolder) { await OpenAsync(row.Key); return; }
         try { Shell.OpenFile(row.Key); }
-        catch (System.ComponentModel.Win32Exception ex) { Failed?.Invoke("Dosya açılamadı: " + ex.Message); }
+        catch (System.ComponentModel.Win32Exception ex) { Failed?.Invoke(T("Dosya açılamadı: ", "Couldn't open the file: ") + ex.Message); }
     }
 
     private string[] Selected() => [.. Files.SelectedItems.Cast<FileRow>().Select(r => r.Key)];
@@ -112,9 +113,9 @@ public partial class LocalPane : UserControl
         var paths = Selected();
         if (paths.Length == 0 || Folder.Length == 0) { e.Handled = true; return; }
         var menu = new ContextMenu();
-        var upload = new MenuItem { Header = "R2'ye yükle", IsEnabled = CanTransfer() };
+        var upload = new MenuItem { Header = T("R2'ye yükle", "Upload to R2"), IsEnabled = CanTransfer() };
         upload.Click += (_, _) => UploadRequested?.Invoke(paths);
-        var show = new MenuItem { Header = "Windows Gezgini'nde göster" };
+        var show = new MenuItem { Header = T("Windows Gezgini'nde göster", "Show in File Explorer") };
         show.Click += (_, _) => Shell.ShowInExplorer(paths[0]);
         menu.Items.Add(upload);
         menu.Items.Add(show);
@@ -135,7 +136,7 @@ public partial class LocalPane : UserControl
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         Mark(ok ? row : null);
         DropHint.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-        DropText.Text = $"\"{(row is not null ? row.Name : Path.GetFileName(Folder) is { Length: > 0 } n ? n : Folder)}\" içine indir";
+        DropText.Text = T($"\"{(row is not null ? row.Name : Path.GetFileName(Folder) is { Length: > 0 } n ? n : Folder)}\" içine indir", $"Download to \"{(row is not null ? row.Name : Path.GetFileName(Folder) is { Length: > 0 } n2 ? n2 : Folder)}\"");
     }
 
     private void Mark(FileRow? row)
