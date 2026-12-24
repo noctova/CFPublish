@@ -13,7 +13,12 @@ A Windows desktop app for managing Cloudflare Pages, static Workers sites and R2
 
 ## Installation
 
-Open `CFPublish-Kurulum.exe` (the setup file) and click **Install and open**. If you don't have the file, you can [build it yourself](#development). Node.js, .NET, Wrangler and administrator rights are not needed. Windows 10/11, 64-bit.
+1. Download `CFPublish-Kurulum.exe` (the setup file) from the [latest release](https://github.com/noctova/CFPublish/releases/latest).
+2. Open it and click **Install and open**.
+
+Node.js, .NET, Wrangler and administrator rights are not needed. Windows 10/11, 64-bit. You can also [build it yourself](#development).
+
+The setup file is not digitally signed, so Windows may show "Windows protected your PC". If you downloaded it from this repository, you can open it with **More info**, then **Run anyway**. The file's SHA-256 hash is in the release notes; compare it in PowerShell with `Get-FileHash CFPublish-Kurulum.exe`.
 
 ### First-time setup
 

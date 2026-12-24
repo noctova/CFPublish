@@ -13,7 +13,12 @@ Cloudflare Pages, statik Workers siteleri ve R2'yi Windows'tan yöneten masaüst
 
 ## Kurulum
 
-`CFPublish-Kurulum.exe` dosyasını açıp **Kur ve aç**'a bas. Hazır dosyan yoksa [kendin derleyebilirsin](#geliştirme). Node.js, .NET, Wrangler ya da yönetici izni gerekmez. Windows 10/11, 64 bit.
+1. [Son sürüm sayfasından](https://github.com/noctova/CFPublish/releases/latest) `CFPublish-Kurulum.exe` dosyasını indir.
+2. Dosyayı açıp **Kur ve aç**'a bas.
+
+Node.js, .NET, Wrangler ya da yönetici izni gerekmez. Windows 10/11, 64 bit. İstersen [kendin derleyebilirsin](#geliştirme).
+
+Kurulum dosyası dijital olarak imzalı değildir, bu yüzden Windows "Windows kişisel bilgisayarınızı korudu" uyarısını gösterebilir. Dosyayı bu depodan indirdiysen **Ek bilgi**, ardından **Yine de çalıştır** ile açabilirsin. Dosyanın SHA-256 özeti sürüm notlarında yazar; PowerShell'de `Get-FileHash CFPublish-Kurulum.exe` ile karşılaştırabilirsin.
 
 ### İlk ayar
 
