@@ -6,7 +6,7 @@ namespace CFPublish.Views;
 
 public partial class PublishView : UserControl
 {
-    private sealed record HistoryRow(string Date, string Status, string Url) { public string OpenName => $"{Date} yayınını aç"; }
+    private sealed record HistoryRow(string Date, string Status, string Url) { public string OpenName => $"{Date} yayınını aç"; public Visibility CanOpen => Url.Length > 0 ? Visibility.Visible : Visibility.Hidden; }
 
     private readonly AppState _state;
     private readonly Action _openSettings;
@@ -14,31 +14,62 @@ public partial class PublishView : UserControl
     private string? _resultUrl;
     private string[] _archives = [];
     private int _refresh;
+    private bool _filling;
+    private string _shownSite = "";
 
     public PublishView(AppState state, Action openSettings)
     {
         InitializeComponent();
         (_state, _openSettings) = (state, openSettings);
-        state.Changed += () => { if (_cts is null) ResultPanel.Visibility = ProgressPanel.Visibility = Visibility.Collapsed; };
-        Loaded += async (_, _) => await RefreshAsync();
+        state.Changed += Refresh;
+        state.CatalogChanged += FillSites;
+        state.BusyChanged += UpdateButtons;
+        Loaded += (_, _) => Refresh();
     }
+
+    private void FillSites()
+    {
+        _filling = true;
+        var current = _state.CurrentSite;
+        SitePicker.ItemsSource = _state.SiteChoices;
+        SitePicker.SelectedItem = current;
+        _filling = false;
+        SiteNote.Text = current is { Blocked: { } reason } ? $"Bu Worker {reason}. Üzerine yazılmaması için CFPublish ona yayın yapmaz." : _state.SitesNote;
+        SiteNote.Visibility = SiteNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PublishButton.Content = current is null ? "Yayınla" : $"Yayınla: {current.Domain ?? current.Name}";
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        var free = _state.BusyWith is null;
+        SitePicker.IsEnabled = ReloadButton.IsEnabled = FolderButton.IsEnabled = Ignore.IsEnabled = ExcludeButton.IsEnabled = free;
+        PublishButton.IsEnabled = _cts is null && _state.Settings.SiteFolder.Length > 0 && _state.CurrentSite is { CanPublish: true };
+    }
+
+    private async void Refresh() => await RefreshAsync();
 
     private async Task RefreshAsync()
     {
+        if (_cts is not null) return;
         var id = ++_refresh;
-        var ready = _state.PagesReady;
-        Ready.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
-        Empty.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        if (!ready || _cts is not null) return;
         var settings = _state.Settings;
-        ProjectText.Text = settings.ProjectName;
+        Ready.Visibility = _state.HasAccount ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Visibility = _state.HasAccount ? Visibility.Collapsed : Visibility.Visible;
+        var chosen = _state.PagesReady;
+        Details.Visibility = HistoryTitle.Visibility = HistoryText.Visibility = History.Visibility = chosen ? Visibility.Visible : Visibility.Collapsed;
+        if (_shownSite != settings.SiteKind + settings.ProjectName) { _shownSite = settings.SiteKind + settings.ProjectName; ResultPanel.Visibility = Visibility.Collapsed; }
+        FillSites();
+        if (!chosen) return;
         FolderText.Text = settings.SiteFolder;
+        Ignore.Text = string.Join(Environment.NewLine, settings.Ignore);
         await Task.WhenAll(ScanAsync(), HistoryAsync());
 
         async Task ScanAsync()
         {
-            SummaryText.Text = "Klasör inceleniyor…";
             Warning.Visibility = Visibility.Collapsed;
+            if (settings.SiteFolder.Length == 0) { SummaryText.Text = "Bu site için henüz klasör seçilmedi. Seçtiğin klasör yalnızca bu site için hatırlanır."; return; }
+            SummaryText.Text = "Klasör inceleniyor…";
             try
             {
                 var scan = await Task.Run(() => SiteScanner.Scan(settings.SiteFolder, settings.Ignore));
@@ -60,7 +91,7 @@ public partial class PublishView : UserControl
             History.ItemsSource = null;
             try
             {
-                var list = await _state.Api().ListDeploymentsAsync(settings.ProjectName, CancellationToken.None);
+                var list = await _state.Site().ListDeploymentsAsync(1, CancellationToken.None);
                 if (id != _refresh) return;
                 History.ItemsSource = list.Take(5).Select(d => new HistoryRow(Format.Date(d.CreatedOn), StatusText(d), d.Url)).ToList();
                 HistoryText.Text = "Bu projede henüz yayın yok.";
@@ -85,27 +116,59 @@ public partial class PublishView : UserControl
         Warning.Visibility = Visibility.Visible;
     }
 
-    private async void Exclude(object sender, RoutedEventArgs e)
+    private void Exclude(object sender, RoutedEventArgs e)
     {
         var s = _state.Settings;
         // "./" değil "/": yalnızca kökteki dosyayı hedefler, alt klasörlerdeki aynı adlı indirmeler yayında kalır.
         s.Ignore.AddRange(_archives.Select(a => "/" + a).Except(s.Ignore));
         _state.Save(s);
-        await RefreshAsync();
+    }
+
+    private void PickSite(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_filling && SitePicker.SelectedItem is SiteTarget site) _state.SelectSite(site);
+    }
+
+    private async void Reload(object sender, RoutedEventArgs e) => await _state.LoadCatalogAsync();
+
+    private void PickFolder(object sender, RoutedEventArgs e)
+    {
+        var s = _state.Settings;
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = $"{s.ProjectName} sitesinin klasörünü seç", InitialDirectory = Directory.Exists(s.SiteFolder) ? s.SiteFolder : "" };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        s.SiteFolder = dialog.FolderName;
+        _state.Save(s);
+    }
+
+    private void SaveIgnore(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        List<string> lines = [.. Ignore.Text.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0)];
+        if (_state.BusyWith is not null || lines.SequenceEqual(_state.Settings.Ignore)) return;
+        _state.Settings.Ignore = lines;
+        _state.Save(_state.Settings);
+    }
+
+    /// <summary>Bir klasör bir siteye ilk kez yayınlanırken hedefi açıkça onaylatır; sonrasında tek düğme yeterlidir.</summary>
+    private bool ConfirmTarget(AppSettings s)
+    {
+        if (string.Equals(s.PublishedFolder, s.SiteFolder, StringComparison.OrdinalIgnoreCase)) return true;
+        var site = _state.CurrentSite!;
+        var other = s.FolderAlsoUsedBy(s.SiteFolder) is { } name ? $" Dikkat: bu klasör \"{name}\" sitesinde de kullanılıyor." : "";
+        return ConfirmWindow.Ask($"{site.Domain ?? site.Name} güncellensin mi?",
+            $"\"{s.SiteFolder}\" klasörü {site.Label} üzerine yayınlanacak. Sitede olup bu klasörde olmayan dosyalar yayından kalkar.{other} Bu soru, bu klasör ve site için yalnızca ilk yayında sorulur.",
+            "Yayınla", danger: other.Length > 0);
     }
 
     private async void Publish(object sender, RoutedEventArgs e)
     {
-        if (_cts is not null) return;
         var settings = _state.Settings;
+        if (_cts is not null || _state.CurrentSite is not { CanPublish: true } || settings.SiteFolder.Length == 0 || !ConfirmTarget(settings)) return;
         _cts = new CancellationTokenSource();
         _refresh++;
         _state.Begin("Yayın");
-        PublishButton.IsEnabled = false;
         CancelButton.Visibility = ProgressPanel.Visibility = Visibility.Visible;
         CancelButton.IsEnabled = true;
         ResultPanel.Visibility = Visibility.Collapsed;
-        ExcludeButton.IsEnabled = false;
         Bar.Value = 0;
         ProgressText.Text = "Klasör inceleniyor";
         try
@@ -122,12 +185,14 @@ public partial class PublishView : UserControl
                 ProgressText.Text = p.Message;
                 if (p.Stage >= PublishStage.Deploying) CancelButton.IsEnabled = false;
             });
-            var api = _state.Api();
-            var result = await Task.Run(() => new PagesPublisher(api).PublishAsync(settings.ProjectName, scan, progress, ct), ct);
+            var site = _state.Site();
+            var result = await Task.Run(() => site.PublishAsync(scan, progress, ct), ct);
             // Kayıt yalnızca "Dosyalar > Pages" görünümü içindir; yazılamaması başarılı yayını hataya çevirmez.
-            try { _state.Records.Save(new(result.Deployment.Id, settings.AccountId, settings.ProjectName, DateTimeOffset.Now, result.Deployment.Url, [.. scan.Files.Select(f => new PublishedFile(f.RelativePath, f.Size))])); }
+            try { _state.Records.Save(new(result.Id, settings.AccountId, settings.ProjectName, DateTimeOffset.Now, result.RecordUrl ?? result.Url, [.. scan.Files.Select(f => new PublishedFile(f.RelativePath, f.Size))])); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
-            var url = result.Project.PrimaryDomain is { } domain ? "https://" + domain : result.Deployment.Url;
+            settings.PublishedFolder = settings.SiteFolder;
+            try { _state.Store.Save(settings); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            var url = result.Url.Length > 0 ? result.Url : null;
             Show(result.Finished
                 ? $"Site yayında. {(result.UploadedFiles == 0 ? "Yüklenecek yeni dosya yoktu." : $"{result.UploadedFiles:N0} yeni ya da değişmiş dosya yüklendi.")}"
                 : "Dosyalar yüklendi. Cloudflare yayını hâlâ işliyor; birkaç dakika sonra siteni kontrol et.", url, false);
@@ -139,7 +204,7 @@ public partial class PublishView : UserControl
             _cts.Dispose();
             _cts = null;
             _state.End("Yayın");
-            PublishButton.IsEnabled = ExcludeButton.IsEnabled = true;
+            UpdateButtons();
             CancelButton.Visibility = ProgressPanel.Visibility = Visibility.Collapsed;
         }
         await RefreshAsync();

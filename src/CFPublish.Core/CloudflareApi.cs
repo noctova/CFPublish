@@ -106,7 +106,14 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
     internal async Task<JsonElement> PostAssetsAsync(string action, string jwt, Func<HttpContent> body, CancellationToken ct) =>
         (await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, Endpoints.Api + "/pages/assets/" + action) { Content = body() }, jwt, ct)).Result;
 
-    private Task<JsonElement> GetAsync(string path, CancellationToken ct) =>
+    /// <param name="bearer">Boşsa API anahtarı kullanılır.</param>
+    internal async Task<JsonElement> SendAsync(HttpMethod method, string path, string? bearer, Func<HttpContent> body, CancellationToken ct) =>
+        (await SendAsync(() => new HttpRequestMessage(method, Endpoints.Api + path) { Content = body() }, bearer ?? token, ct)).Result;
+
+    internal Task<JsonElement> SendJsonAsync(HttpMethod method, string path, object body, CancellationToken ct) =>
+        SendAsync(method, path, null, () => new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"), ct);
+
+    internal Task<JsonElement> GetAsync(string path, CancellationToken ct) =>
         Retry.RunAsync(3, async () => (await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, Endpoints.Api + path), token, ct)).Result, ct);
 
     private static async Task<(JsonElement Result, JsonElement Info)> SendAsync(Func<HttpRequestMessage> make, string bearer, CancellationToken ct)
@@ -145,7 +152,7 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
         return new CloudflareException(status, code, status switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-                "Anahtarın bu işlem için izni yok. Anahtarda Cloudflare Pages: Edit ve Workers R2 Storage: Edit izinleri olmalı." + detail,
+                "Anahtarın bu işlem için izni yok. Gereken izinler: Pages Write, Workers Scripts Write ve Workers R2 Storage Write." + detail,
             HttpStatusCode.NotFound => "Cloudflare bunu bulamadı. Ayarlardaki Hesap Kimliği'ni ve adları kontrol et." + detail,
             HttpStatusCode.TooManyRequests => "Cloudflare istek sınırına ulaşıldı. Birkaç dakika sonra yeniden dene.",
             _ => $"Cloudflare işlemi kabul etmedi (HTTP {(int)status})." + detail,

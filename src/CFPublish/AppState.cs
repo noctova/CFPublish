@@ -16,8 +16,9 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
     /// <summary>Süren bir yayın ya da yükleme varken pencere kapatılmadan önce sorulur.</summary>
     public string? BusyWith => _busy.Count == 0 ? null : string.Join(" ve ", _busy);
     private readonly List<string> _busy = [];
-    public void Begin(string work) => _busy.Add(work);
-    public void End(string work) => _busy.Remove(work);
+    public event Action? BusyChanged;
+    public void Begin(string work) { _busy.Add(work); BusyChanged?.Invoke(); }
+    public void End(string work) { _busy.Remove(work); BusyChanged?.Invoke(); }
 
     public static AppState Create()
     {
@@ -33,9 +34,9 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
 
     public PublishRecords Records { get; } = new(Path.Combine(store.Directory, "yayinlar"));
 
-    public bool PagesReady => HasAccount && Settings.ProjectName.Length > 0 && Settings.SiteFolder.Length > 0;
+    public bool PagesReady => HasAccount && Settings.ProjectName.Length > 0;
     public bool FilesReady => HasAccount && Settings.Bucket.Length > 0;
-    private bool HasAccount => Store.HasToken && Settings.AccountId.Length > 0;
+    public bool HasAccount => Store.HasToken && Settings.AccountId.Length > 0;
 
     public CloudflareApi Api()
     {
@@ -43,7 +44,69 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
         return _api ??= new CloudflareApi(_token, Settings.AccountId, Endpoints);
     }
 
+    public ISite Site() => Settings.SiteKind == SiteTarget.Worker ? new WorkerSite(Api(), Settings.ProjectName) : new PagesSite(Api(), Settings.ProjectName);
+
     public R2Client R2() { var api = Api(); return new R2Client(api, _token!, Settings.Bucket, Settings.Jurisdiction); }
+
+    /// <summary>Hesaptaki siteler ve bucket'lar; seçim kutuları bunlardan dolar.</summary>
+    public IReadOnlyList<SiteTarget> Sites { get; private set; } = [];
+    public IReadOnlyList<string> Buckets { get; private set; } = [];
+    /// <summary>Listeler alınamadıysa ya da boşsa nedeni.</summary>
+    public string SitesNote { get; private set; } = "";
+    public string BucketsNote { get; private set; } = "";
+    public event Action? CatalogChanged;
+    private int _catalog;
+
+    /// <summary>Seçili site; liste alınamasa da kayıtlı seçim kaybolmaz.</summary>
+    public SiteTarget? CurrentSite => Settings.ProjectName.Length == 0 ? null
+        : Sites.FirstOrDefault(s => s.Kind == Settings.SiteKind && s.Name == Settings.ProjectName) ?? new SiteTarget(Settings.SiteKind, Settings.ProjectName);
+    public IReadOnlyList<SiteTarget> SiteChoices => CurrentSite is { } c && !Sites.Contains(c) ? [c, .. Sites] : Sites;
+    public IReadOnlyList<string> BucketChoices => Settings.Bucket.Length > 0 && !Buckets.Contains(Settings.Bucket) ? [Settings.Bucket, .. Buckets] : Buckets;
+
+    public async Task LoadCatalogAsync()
+    {
+        if (!HasAccount) return;
+        var id = ++_catalog;
+        SitesNote = BucketsNote = "Liste alınıyor…";
+        CatalogChanged?.Invoke();
+        var sites = new List<SiteTarget>();
+        var notes = new List<string>();
+        IReadOnlyList<string> buckets = [];
+        var bucketsNote = "";
+        async Task Try(Func<Task> load, Action<Exception> failed) { try { await load(); } catch (Exception ex) { failed(ex); } }
+        CloudflareApi api;
+        try { api = Api(); } catch (UserException ex) { SitesNote = BucketsNote = ex.Message; CatalogChanged?.Invoke(); return; }
+        IReadOnlyList<SiteTarget> workers = [];
+        await Task.WhenAll(
+            Try(async () => sites.AddRange((await api.ListProjectsAsync(CancellationToken.None)).Select(p => new SiteTarget(SiteTarget.Pages, p.Name, p.PrimaryDomain))), ex => notes.Add("Pages projeleri alınamadı: " + ErrorText.For(ex))),
+            Try(async () => workers = await WorkerSite.ListAsync(api, CancellationToken.None), ex => notes.Add(ex is CloudflareException { IsAuth: true }
+                ? "Worker siteleri görülemedi. Cloudflare'de API anahtarına Workers Scripts Write iznini ekle, sonra listeyi yenile." : "Worker siteleri alınamadı: " + ErrorText.For(ex))),
+            Try(async () => buckets = await api.ListBucketsAsync(Settings.Jurisdiction, CancellationToken.None), ex => bucketsNote = "Bucket listesi alınamadı: " + ErrorText.For(ex)));
+        if (id != _catalog) return;
+        sites.AddRange(workers);
+        if (sites.Count == 0) notes.Insert(0, "Bu hesapta Pages projesi ya da Worker görünmüyor.");
+        (Sites, Buckets) = (sites, buckets);
+        SitesNote = string.Join(" ", notes);
+        BucketsNote = bucketsNote.Length > 0 ? bucketsNote : buckets.Count == 0 ? "Bu veri bölgesinde bucket yok." : "";
+        // Tek seçenek varsa kullanıcıya sormaya gerek yok.
+        if (Settings.ProjectName.Length == 0 && sites.Where(s => s.CanPublish).ToList() is [var only]) { Settings.SelectSite(only.Kind, only.Name); Save(Settings); }
+        if (Settings.Bucket.Length == 0 && buckets.Count == 1) SelectBucket(buckets[0]);
+        CatalogChanged?.Invoke();
+    }
+
+    public void SelectSite(SiteTarget site)
+    {
+        if (BusyWith is not null) return;
+        Settings.SelectSite(site.Kind, site.Name);
+        Save(Settings);
+    }
+
+    public void SelectBucket(string bucket)
+    {
+        if (BusyWith is not null || bucket == Settings.Bucket) return;
+        Settings.Bucket = bucket;
+        Save(Settings);
+    }
 
     public void Save(AppSettings settings, string? newToken = null)
     {
@@ -53,7 +116,14 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
         Reset();
     }
 
-    public void ForgetToken() { Store.DeleteToken(); Reset(); }
+    public void ForgetToken()
+    {
+        Store.DeleteToken();
+        _catalog++;
+        (Sites, Buckets, SitesNote, BucketsNote) = ([], [], "", "");
+        Reset();
+        CatalogChanged?.Invoke();
+    }
 
     private void Reset() { _api = null; _token = null; Changed?.Invoke(); }
 }

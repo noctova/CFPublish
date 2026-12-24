@@ -8,10 +8,43 @@ public sealed class AppSettings
 {
     public string AccountId { get; set; } = "";
     public string ProjectName { get; set; } = "";
+    /// <summary>SiteTarget.Pages ya da SiteTarget.Worker.</summary>
+    public string SiteKind { get; set; } = SiteTarget.Pages;
     public string SiteFolder { get; set; } = "";
     public string Bucket { get; set; } = "";
     public string Jurisdiction { get; set; } = "default";
-    public List<string> Ignore { get; set; } = [".env*", ".dev.vars", "Thumbs.db", "desktop.ini"];
+    public List<string> Ignore { get; set; } = DefaultIgnore();
+
+    /// <summary>Seçili sitenin en son başarıyla yayınlanan klasörü; farklı bir klasör ilk kez yayınlanırken onay istenir.</summary>
+    public string PublishedFolder { get; set; } = "";
+
+    /// <summary>Şu an seçili olmayan sitelerin klasör ve ayarları. Anahtar: hesap/tür/ad.</summary>
+    public Dictionary<string, SiteSetup> OtherSites { get; set; } = [];
+
+    public sealed record SiteSetup(string Folder, List<string> Ignore, string PublishedFolder);
+
+    private static List<string> DefaultIgnore() => [".env*", ".dev.vars", "Thumbs.db", "desktop.ini"];
+    private string Key(string kind, string name) => $"{AccountId}/{kind}/{name}";
+
+    /// <summary>
+    /// Başka bir siteye geçer. Her sitenin klasörü ayrı hatırlanır; ilk kez seçilen sitenin klasörü boş gelir,
+    /// böylece bir sitenin klasörü yanlışlıkla başka bir siteye yayınlanmaz. Henüz site yokken seçilmiş klasör ilk siteye kalır.
+    /// </summary>
+    public void SelectSite(string kind, string name)
+    {
+        if (kind == SiteKind && name == ProjectName) return;
+        if (ProjectName.Length > 0) OtherSites[Key(SiteKind, ProjectName)] = new(SiteFolder, Ignore, PublishedFolder);
+        var known = OtherSites.Remove(Key(kind, name), out var setup);
+        if (known) (SiteFolder, Ignore, PublishedFolder) = (setup!.Folder, setup.Ignore, setup.PublishedFolder);
+        else if (ProjectName.Length > 0) (SiteFolder, Ignore, PublishedFolder) = ("", DefaultIgnore(), "");
+        (SiteKind, ProjectName) = (kind, name);
+    }
+
+    /// <summary>Aynı klasörü kullanan başka bir sitenin adı.</summary>
+    public string? FolderAlsoUsedBy(string folder) => OtherSites
+        .Where(o => o.Key.StartsWith(AccountId + "/", StringComparison.Ordinal) && o.Value.Folder.Length > 0
+            && string.Equals(Path.TrimEndingDirectorySeparator(o.Value.Folder), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase))
+        .Select(o => o.Key[(o.Key.LastIndexOf('/') + 1)..]).FirstOrDefault();
 }
 
 /// <summary>

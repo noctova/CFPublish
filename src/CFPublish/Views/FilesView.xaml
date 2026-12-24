@@ -11,7 +11,7 @@
         <TextBlock Text="Dosyalar" Style="{StaticResource Title}" Margin="0,0,22,0"/>
         <RadioButton x:Name="TabLocal" Style="{StaticResource Nav}" Tag="&#xE977;" Content="Bilgisayar" GroupName="Source" Checked="SwitchSource"/>
         <RadioButton x:Name="TabR2" Style="{StaticResource Nav}" Tag="&#xE753;" Content="R2" GroupName="Source" Checked="SwitchSource"/>
-        <RadioButton x:Name="TabPages" Style="{StaticResource Nav}" Tag="&#xE774;" Content="Pages" GroupName="Source" Checked="SwitchSource"/>
+        <RadioButton x:Name="TabPages" Style="{StaticResource Nav}" Tag="&#xE774;" Content="Site" GroupName="Source" Checked="SwitchSource"/>
       </StackPanel>
     </DockPanel>
     <DockPanel x:Name="AddressBar" Grid.Row="1" Margin="0,14,0,10">
@@ -19,6 +19,7 @@
       <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" ToolTip="İleri (Alt+Sağ)" AutomationProperties.Name="İleri" Click="Forward"/>
       <Button x:Name="UpButton" Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="Üst klasör (Alt+Yukarı)" AutomationProperties.Name="Üst klasör" Click="Up"/>
       <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="Yenile (F5)" AutomationProperties.Name="Yenile" Click="Refresh"/>
+      <ComboBox x:Name="Picker" MinWidth="220" MaxWidth="420" Margin="8,0,0,0" SelectionChanged="PickItem"/>
       <Border Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7" Margin="8,0,0,0" MinHeight="36" MouseLeftButtonDown="EditAddress">
         <Grid>
           <WrapPanel x:Name="Crumbs" Margin="10,5" VerticalAlignment="Center"/>
@@ -31,7 +32,7 @@
       <StackPanel>
         <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}"/>
         <TextBlock x:Name="EmptyText" Style="{StaticResource Muted}" Margin="0,6,0,16"/>
-        <Button Style="{StaticResource Primary}" Content="Ayarları aç" HorizontalAlignment="Left" Click="OpenSettings"/>
+        <Button x:Name="EmptyButton" Style="{StaticResource Primary}" Content="Ayarları aç" HorizontalAlignment="Left" Click="OpenSettings"/>
       </StackPanel>
     </Border>
 

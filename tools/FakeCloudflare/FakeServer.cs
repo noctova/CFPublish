@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace FakeCloudflare;
@@ -12,12 +13,14 @@ namespace FakeCloudflare;
 public sealed class FakeServer : IDisposable
 {
     public const string Account = "0123456789abcdef0123456789abcdef", Token = "sahte-deneme-anahtari", TokenId = "fedcba9876543210fedcba9876543210";
-    public const string Project = "ornek-site", Bucket = "ornek-dosyalar";
+    public const string Project = "ornek-site", Bucket = "ornek-dosyalar", Bucket2 = "yedek-dosyalar";
+    public const string StaticWorker = "statik-worker", CodeWorker = "kodlu-worker";
 
     private readonly HttpListener _listener = new();
     public string Url { get; }
     public ConcurrentDictionary<string, byte[]> Assets { get; } = new();
     public ConcurrentDictionary<string, byte[]> Objects { get; } = new();
+    public ConcurrentDictionary<string, byte[]> Objects2 { get; } = new();
     public ConcurrentDictionary<string, string> ObjectTypes { get; } = new();
     public ConcurrentDictionary<string, ConcurrentDictionary<int, byte[]>> Multiparts { get; } = new();
     public ConcurrentBag<string> Log { get; } = [];
@@ -25,6 +28,70 @@ public sealed class FakeServer : IDisposable
     public int FailUploads, ExpireJwt, FailParts, PageSize = 1000, DelayMs;
     public string FinalStatus = "success";
     private int _jwt;
+
+    /// <summary>Worker sürümleri (en yenisi sonda) ve yayınları (en yenisi başta).</summary>
+    public Dictionary<string, List<JsonObject>> Versions { get; } = new()
+    {
+        [StaticWorker] = [Version("v1", """{"compatibility_date":"2026-01-01","compatibility_flags":["x"],"bindings":[{"type":"plain_text","name":"A","text":"1"}],"assets":{"config":{"not_found_handling":"404-page"}},"modules":[{"name":"_headers","content_type":"text/plain","content_base64":"L2EK"}]}""")],
+        [CodeWorker] = [Version("k1", """{"main_module":"index.js","compatibility_date":"2026-01-01","assets":{"config":{}},"modules":[{"name":"index.js","content_type":"application/javascript+module","content_base64":"eA=="}]}""")],
+    };
+    public Dictionary<string, List<(string Id, string Version)>> WorkerDeployments { get; } = new() { [StaticWorker] = [("wd1", "v1")], [CodeWorker] = [("kd1", "k1")] };
+    public ConcurrentDictionary<string, byte[]> WorkerAssets { get; } = new();
+    public Dictionary<string, string> WorkerManifest { get; private set; } = [];
+    public bool WorkersForbidden;
+    /// <summary>Sunucunun yeni sürümde bir ayarı beklenmedik biçimde değiştirmesini taklit eder.</summary>
+    public Action<JsonObject>? OnPatch;
+    private static JsonObject Version(string id, string json) { var o = JsonNode.Parse(json)!.AsObject(); o["id"] = id; return o; }
+
+    private void Workers(HttpListenerContext c, string path, string method, byte[] body)
+    {
+        if (WorkersForbidden) { Fail(c, 403, 10000, "Authentication error"); return; }
+        object Info(string n) => new { name = n, references = new { domains = new[] { new { hostname = n + ".ornek.test" } } } };
+        if (path == "/workers/workers") { Ok(c, Versions.Keys.Order().Select(Info)); return; }
+        if (path == "/workers/assets/upload")
+        {
+            foreach (var (hash, content) in Form(c.Request.ContentType!, body)) WorkerAssets[hash] = Convert.FromBase64String(Encoding.ASCII.GetString(content));
+            Ok(c, new { jwt = WorkerManifest.Values.All(WorkerAssets.ContainsKey) ? "tamam" : null });
+            return;
+        }
+        var parts = path.Split('/');
+        var name = parts[3];
+        if (!Versions.TryGetValue(name, out var versions)) { Fail(c, 404, 10007, "Not found"); return; }
+        var rest = string.Join('/', parts.Skip(4));
+        lock (versions) switch (parts[2], method, rest)
+        {
+            case ("workers", "GET", ""): Ok(c, Info(name)); break;
+            case ("workers", "GET", _) when rest.StartsWith("versions/"):
+                var v = rest == "versions/latest" ? versions[^1] : versions.First(x => (string)x["id"]! == parts[5]);
+                Ok(c, v);
+                break;
+            case ("workers", "PATCH", "versions/latest"):
+                var patch = JsonNode.Parse(body)!.AsObject();
+                if ((string?)patch["assets"]?["jwt"] != "tamam") { Fail(c, 400, 10021, "Invalid assets jwt"); return; }
+                var next = versions[^1].DeepClone().AsObject();
+                next["id"] = "v" + (versions.Count + 1);
+                next["assets"] = new JsonObject { ["config"] = patch["assets"]!["config"]?.DeepClone() ?? next["assets"]!["config"]!.DeepClone() };
+                if (patch["modules"] is { } modules) next["modules"] = modules.DeepClone();
+                OnPatch?.Invoke(next);
+                versions.Add(next);
+                Ok(c, next);
+                break;
+            case ("scripts", "POST", "assets-upload-session"):
+                WorkerManifest = JsonNode.Parse(body)!["manifest"]!.AsObject().ToDictionary(x => x.Key, x => (string)x.Value!["hash"]!);
+                var missing = WorkerManifest.Values.Distinct().Where(h => !WorkerAssets.ContainsKey(h)).ToArray();
+                Ok(c, new { jwt = missing.Length == 0 ? "tamam" : "oturum", buckets = missing.Length == 0 ? [] : missing.Chunk(2) });
+                break;
+            case ("scripts", "GET", "deployments"):
+                Ok(c, new { deployments = WorkerDeployments[name].Select((d, i) => new { id = d.Id, created_on = DateTimeOffset.UtcNow.AddHours(-i), versions = new[] { new { version_id = d.Version, percentage = 100 } } }) });
+                break;
+            case ("scripts", "POST", "deployments"):
+                var id = "wd" + (WorkerDeployments[name].Count + 1);
+                WorkerDeployments[name].Insert(0, (id, (string)JsonNode.Parse(body)!["versions"]![0]!["version_id"]!));
+                Ok(c, new { id });
+                break;
+            default: Fail(c, 404, 7003, "Not found"); break;
+        }
+    }
 
     public FakeServer(int port = 0)
     {
@@ -95,12 +162,14 @@ public sealed class FakeServer : IDisposable
             }
             return;
         }
+        if (path == $"/accounts/{Account}/workers/assets/upload" && auth == "Bearer oturum") { Workers(c, "/workers/assets/upload", method, body); return; }
         if (auth != "Bearer " + Token) { Fail(c, 401, 1000, "Invalid API Token"); return; }
+        if (path.StartsWith($"/accounts/{Account}/workers/")) { Workers(c, path[$"/accounts/{Account}".Length..], method, body); return; }
         object Info() => new { name = Project, production_branch = "main", domains = new[] { Project + ".pages.dev", "ornek.test" }, canonical_deployment = new { id = "dep" + (Deployments.Count > 0 ? 0 : 1) } };
         object Deployment(int i, string status) => new { id = "dep" + i, url = $"https://{i}.{Project}.pages.dev", environment = "production", created_on = DateTimeOffset.UtcNow.AddHours(-i), latest_stage = new { name = "deploy", status } };
         if (path == $"/accounts/{Account}/tokens/verify") Ok(c, new { id = TokenId, status = "active" });
         else if (path == $"/accounts/{Account}/pages/projects") Ok(c, new[] { Info() });
-        else if (path == $"/accounts/{Account}/r2/buckets") Ok(c, new { buckets = new[] { new { name = Bucket } } });
+        else if (path == $"/accounts/{Account}/r2/buckets") Ok(c, new { buckets = new[] { new { name = Bucket }, new { name = Bucket2 } } });
         else if (path == project) Ok(c, Info());
         else if (path == project + "/upload-token") Ok(c, new { jwt = CurrentJwt() });
         else if (path == project + "/deployments" && method == "GET") Ok(c, Enumerable.Range(Deployments.Count > 0 ? 0 : 1, 3).Select(i => Deployment(i, "success")));
@@ -131,15 +200,16 @@ public sealed class FakeServer : IDisposable
         if (!SignatureOk(c.Request, split[0], split.Length > 1 ? split[1] : "", body)) { Error(403, "SignatureDoesNotMatch"); return; }
         var q = (split.Length > 1 ? split[1] : "").Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
         var parts = split[0].Split('/', 3);
-        if (parts[1] != Bucket) { Error(404, "NoSuchBucket"); return; }
+        if (parts[1] is not (Bucket or Bucket2)) { Error(404, "NoSuchBucket"); return; }
         var key = parts.Length > 2 ? Uri.UnescapeDataString(parts[2]) : "";
         var method = c.Request.HttpMethod;
-        if (key == "") { List(c, q); return; }
+        var objects = parts[1] == Bucket ? Objects : Objects2;
+        if (key == "") { List(c, q, objects); return; }
         switch (method)
         {
-            case "HEAD": Reply(c, Objects.ContainsKey(key) ? 200 : 404, ""); break;
+            case "HEAD": Reply(c, objects.ContainsKey(key) ? 200 : 404, ""); break;
             case "DELETE" when q.TryGetValue("uploadId", out var id): Multiparts.TryRemove(id, out _); Reply(c, 204, ""); break;
-            case "DELETE": Objects.TryRemove(key, out _); Reply(c, 204, ""); break;
+            case "DELETE": objects.TryRemove(key, out _); Reply(c, 204, ""); break;
             case "POST" when q.ContainsKey("uploads"):
                 var created = Guid.NewGuid().ToString("N");
                 Multiparts[created] = new();
@@ -148,24 +218,24 @@ public sealed class FakeServer : IDisposable
                 break;
             case "POST":
                 Multiparts.TryRemove(q["uploadId"], out var all);
-                Objects[key] = [.. all!.OrderBy(p => p.Key).SelectMany(p => p.Value)];
+                objects[key] = [.. all!.OrderBy(p => p.Key).SelectMany(p => p.Value)];
                 Reply(c, 200, "<CompleteMultipartUploadResult/>", "application/xml");
                 break;
             case "PUT":
                 if (Interlocked.Decrement(ref FailParts) >= 0) { Error(403, "AccessDenied"); return; }
                 if (q.TryGetValue("uploadId", out var upload)) Multiparts[upload][int.Parse(q["partNumber"])] = body;
-                else { Objects[key] = body; ObjectTypes[key] = c.Request.ContentType ?? ""; }
+                else { objects[key] = body; ObjectTypes[key] = c.Request.ContentType ?? ""; }
                 c.Response.Headers["ETag"] = $"\"{Convert.ToHexStringLower(MD5.HashData(body))}\"";
                 Reply(c, 200, "");
                 break;
         }
     }
 
-    private void List(HttpListenerContext c, Dictionary<string, string> q)
+    private void List(HttpListenerContext c, Dictionary<string, string> q, ConcurrentDictionary<string, byte[]> objects)
     {
         var prefix = q["prefix"];
         var delimited = q.ContainsKey("delimiter");
-        var entries = Objects.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))
+        var entries = objects.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))
             .Select(k => delimited && k.IndexOf('/', prefix.Length) is >= 0 and var i ? k[..(i + 1)] : k).Distinct().Order(StringComparer.Ordinal).ToList();
         var skip = q.TryGetValue("continuation-token", out var t) ? int.Parse(t) : 0;
         var sb = new StringBuilder("<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
@@ -173,7 +243,7 @@ public sealed class FakeServer : IDisposable
         {
             var x = System.Security.SecurityElement.Escape(e);
             sb.Append(delimited && e.EndsWith('/') ? $"<CommonPrefixes><Prefix>{x}</Prefix></CommonPrefixes>"
-                : $"<Contents><Key>{x}</Key><Size>{Objects[e].Length}</Size><LastModified>2026-12-20T10:00:00.000Z</LastModified></Contents>");
+                : $"<Contents><Key>{x}</Key><Size>{objects[e].Length}</Size><LastModified>2026-12-20T10:00:00.000Z</LastModified></Contents>");
         }
         var more = skip + PageSize < entries.Count;
         sb.Append($"<IsTruncated>{(more ? "true" : "false")}</IsTruncated>").Append(more ? $"<NextContinuationToken>{skip + PageSize}</NextContinuationToken>" : "").Append("</ListBucketResult>");

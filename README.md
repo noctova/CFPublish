@@ -2,11 +2,11 @@
 
 # CFPublish
 
-Cloudflare Pages ve R2'yi Windows'tan yöneten masaüstü programı. Cloudflare'in resmî ürünü değildir.
+Cloudflare Pages, statik Workers siteleri ve R2'yi Windows'tan yöneten masaüstü programı. Cloudflare'in resmî ürünü değildir.
 
-- **Yayınla:** Seçilen klasörü tek düğmeyle, zip'lemeden Pages'e yükler. Yalnızca yeni ve değişmiş dosyalar gönderilir.
-- **Dosyalar:** Bilgisayar, R2 ve Pages sekmelerinde klasör klasör gezinir (geri, ileri, üst klasör, adres yolu). R2 dosyalarını sürükle bırakla yükler, onay alarak siler.
-- **Ayarlar:** API anahtarı, hesap, klasör, proje ve bucket bilgileri.
+- **Yayınla:** Seçilen klasörü tek düğmeyle, zip'lemeden seçilen Pages projesine ya da statik dosyalı Worker'a yükler. Her sitenin klasörü ayrı hatırlanır. Yalnızca yeni ve değişmiş dosyalar gönderilir.
+- **Dosyalar:** Bilgisayar, R2 ve Site sekmelerinde klasör klasör gezinir (geri, ileri, üst klasör, adres yolu). Bucket ve site aynı ekrandan seçilir. R2 dosyalarını sürükle bırakla yükler, onay alarak siler.
+- **Ayarlar:** API anahtarı, hesap ve R2 veri bölgesi.
 
 ## Kurulum
 
@@ -14,11 +14,11 @@ Cloudflare Pages ve R2'yi Windows'tan yöneten masaüstü programı. Cloudflare'
 
 ### İlk ayar
 
-1. Cloudflare panelinde özel bir hesap API anahtarı (Account API Token) oluştur. İzinleri: **Account · Cloudflare Pages · Edit** ve **Account · Workers R2 Storage · Edit**.
-2. CFPublish'te **Ayarlar**'ı aç, anahtarı ve Hesap Kimliği'ni (Account ID) gir, **Bağlan ve listeleri getir**'e bas.
-3. Sitenin klasörünü, Pages projesini ve R2 bucket'ını seçip kaydet.
+1. Cloudflare panelinde özel bir hesap API anahtarı (Account API Token) oluştur. İzinleri: **Account · Cloudflare Pages · Edit**, **Account · Workers Scripts · Edit** ve **Account · Workers R2 Storage · Edit**. Worker siten yoksa Workers Scripts iznini ekleme; bu izin hesaptaki bütün Worker'ları değiştirebilir.
+2. CFPublish'te **Ayarlar**'ı aç, anahtarı ve Hesap Kimliği'ni (Account ID) gir, **Kaydet ve bağlan**'e bas.
+3. **Yayınla** ekranında siteni ve klasörünü, **Dosyalar** ekranında bucket'ını seç.
 
-Pages projesi ve bucket Cloudflare'de önceden oluşturulmuş olmalı.
+Site ve bucket Cloudflare'de önceden oluşturulmuş olmalı.
 
 ## Güvenlik
 
@@ -29,8 +29,9 @@ Pages projesi ve bucket Cloudflare'de önceden oluşturulmuş olmalı.
 ## Sınırlar
 
 - Yalnızca statik siteler. `functions` klasörü ya da `_worker.js` varsa yayın başlatılmaz.
-- Pages dosya başına en çok 25 MiB kabul eder.
-- Cloudflare bir yayının dosyalarını listelemez. Pages sekmesi, CFPublish'in kendi yayınlarında tuttuğu kaydı gösterir (`%APPDATA%\CFPublish\yayinlar`, son 50 yayın; yalnızca dosya adları ve boyutları).
+- Kod içeren Worker'lara yayın yapılmaz. Statik Worker'ın ayarları, bağlamaları ve adresleri korunur; yeni sürümün ayarları canlı sürümle aynı çıkmazsa yayına alınmaz.
+- Cloudflare dosya başına en çok 25 MiB kabul eder.
+- Cloudflare bir yayının dosyalarını listelemez. Site sekmesi, CFPublish'in kendi yayınlarında tuttuğu kaydı gösterir (`%APPDATA%\CFPublish\yayinlar`, son 50 yayın; yalnızca dosya adları ve boyutları).
 
 ## Geliştirme
 

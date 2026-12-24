@@ -2,12 +2,12 @@
   <DockPanel>
     <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="34,14">
       <DockPanel>
-        <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Kaydet" Click="Save"/>
+        <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Kaydet ve bağlan" Click="Save"/>
         <TextBlock x:Name="Status" Style="{StaticResource Text}" FontSize="13" VerticalAlignment="Center" Margin="0,0,20,0" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </Border>
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-      <StackPanel Margin="34,28,34,34" MaxWidth="760">
+      <StackPanel Margin="34,28,34,34" MaxWidth="980">
         <TextBlock Text="Ayarlar" Style="{StaticResource Title}"/>
 
         <Border Style="{StaticResource Card}" Margin="0,20,0,0">
@@ -24,9 +24,10 @@
                 <TextBlock Style="{StaticResource Muted}">
                   1. Cloudflare'de Hesap API Anahtarları (Account API Tokens) sayfasını aç.<LineBreak/>
                   2. Create Token, ardından Create Custom Token seç.<LineBreak/>
-                  3. Şu iki izni ekle:<LineBreak/>
-                  <Run FontWeight="SemiBold" Text="     Account · Cloudflare Pages · Edit"/><LineBreak/>
-                  <Run FontWeight="SemiBold" Text="     Account · Workers R2 Storage · Edit"/><LineBreak/>
+                  3. Hesap (Account) düzeyinde şu üç izni ekle:<LineBreak/>
+                  <Run FontWeight="SemiBold" Text="     Pages Write (Cloudflare Pages · Edit)"/><LineBreak/>
+                  <Run FontWeight="SemiBold" Text="     Workers Scripts Write (Workers Scripts · Edit)"/><LineBreak/>
+                  <Run FontWeight="SemiBold" Text="     Workers R2 Storage Write (Workers R2 Storage · Edit)"/><LineBreak/>
                   4. Anahtarı oluştur ve yukarıdaki kutuya yapıştır. Cloudflare anahtarı yalnızca bir kez gösterir.
                 </TextBlock>
                 <Button Style="{StaticResource Link}" FontSize="13" Margin="0,8,0,0" Content="Cloudflare'de aç" Click="OpenTokens"/>
@@ -35,32 +36,7 @@
             <TextBlock Text="Hesap Kimliği (Account ID)" Style="{StaticResource Label}"/>
             <TextBox x:Name="Account" MaxLength="64" AutomationProperties.Name="Hesap Kimliği"/>
             <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0" Text="32 karakterlik kod. Cloudflare panelinde hesabını açınca adres çubuğunda dash.cloudflare.com/ sonrasında yazar."/>
-            <Button x:Name="TestButton" Style="{StaticResource Secondary}" Content="Bağlan ve listeleri getir" HorizontalAlignment="Left" Margin="0,18,0,0" Click="Test"/>
-          </StackPanel>
-        </Border>
-
-        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-          <StackPanel>
-            <TextBlock Text="Site (Pages)" Style="{StaticResource Heading}"/>
-            <TextBlock Text="Sitenin klasörü" Style="{StaticResource Label}"/>
-            <DockPanel>
-              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Klasör seç" Margin="10,0,0,0" Click="PickFolder"/>
-              <TextBox x:Name="Folder" AutomationProperties.Name="Sitenin klasörü"/>
-            </DockPanel>
-            <TextBlock Text="Pages projesi" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="Project" IsEditable="True" AutomationProperties.Name="Pages projesi"/>
-            <TextBlock Text="Yayınlanmayacak dosyalar" Style="{StaticResource Label}"/>
-            <TextBox x:Name="Ignore" AcceptsReturn="True" MinHeight="92" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Yayınlanmayacak dosyalar"/>
-            <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0" Text="Her satıra bir ad. * her şeyle eşleşir (*.psd). Başına / koyarsan yalnızca ana klasördeki dosya dışarıda kalır. .git ve node_modules hiçbir zaman yayınlanmaz."/>
-          </StackPanel>
-        </Border>
-
-        <Border Style="{StaticResource Card}" Margin="0,16,0,0">
-          <StackPanel>
-            <TextBlock Text="Dosyalar (R2)" Style="{StaticResource Heading}"/>
-            <TextBlock Text="Bucket" Style="{StaticResource Label}"/>
-            <ComboBox x:Name="Bucket" IsEditable="True" AutomationProperties.Name="Bucket"/>
-            <TextBlock Text="Veri bölgesi" Style="{StaticResource Label}"/>
+            <TextBlock Text="R2 veri bölgesi" Style="{StaticResource Label}"/>
             <ComboBox x:Name="Jurisdiction" SelectedValuePath="Tag" HorizontalAlignment="Left" MinWidth="240" AutomationProperties.Name="Veri bölgesi">
               <ComboBoxItem Tag="default" Content="Standart"/>
               <ComboBoxItem Tag="eu" Content="Avrupa Birliği (EU)"/>
@@ -68,8 +44,10 @@
               <ComboBoxItem Tag="fedramp" Content="FedRAMP"/>
             </ComboBox>
             <TextBlock Style="{StaticResource Muted}" Margin="0,6,0,0" Text="Bucket'ı oluştururken özel bir veri bölgesi seçmediysen Standart kalsın."/>
+            <TextBlock Style="{StaticResource Muted}" Margin="0,18,0,0" Text="Siteyi, klasörünü ve bucket'ı buradan değil, Yayınla ve Dosyalar ekranlarından seçersin."/>
           </StackPanel>
         </Border>
+
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

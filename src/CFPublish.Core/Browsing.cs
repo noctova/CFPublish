@@ -149,16 +149,20 @@ public sealed class PublishRecords(string directory)
 }
 
 /// <summary>Kökte yayınları, bir yayının içinde ise CFPublish'in o yayın için tuttuğu dosya kaydını gösterir.</summary>
-public sealed class PagesSource(Func<CloudflareApi> api, string project, PublishRecords records) : IBrowseSource
+public sealed class SiteSource(Func<ISite> getSite, string project, PublishRecords records) : IBrowseSource
 {
     private readonly Dictionary<string, string> _titles = [];
+    private string _live = "";
+    private bool _keepsOldUrls;
 
     public async Task<BrowsePage> ListAsync(string path, string? continuation, CancellationToken ct)
     {
         if (path.Length > 0) return new(await Task.Run(() => Files(path), ct));
         var page = continuation is null ? 1 : int.Parse(continuation, CultureInfo.InvariantCulture);
-        var live = (await api().GetProjectAsync(project, ct)).LiveDeploymentId;
-        var list = await api().ListDeploymentsAsync(project, ct, page);
+        var site = getSite();
+        _keepsOldUrls = site.KeepsOldUrls;
+        var live = _live = await site.LiveDeploymentIdAsync(ct);
+        var list = await site.ListDeploymentsAsync(page, ct);
         var entries = list.Select(d =>
         {
             var title = d.CreatedOn.ToLocalTime().ToString("d MMMM yyyy HH:mm", new CultureInfo("tr-TR"));
@@ -181,7 +185,7 @@ public sealed class PagesSource(Func<CloudflareApi> api, string project, Publish
             .. inside.Where(x => x.Tail.Contains('/')).GroupBy(x => x.Tail[..x.Tail.IndexOf('/')])
                 .Select(g => new BrowseEntry(g.Key, path + g.Key + "/", true, g.Sum(x => x.f.Size), null)),
             .. inside.Where(x => !x.Tail.Contains('/')).Select(x => new BrowseEntry(x.Tail, path + x.Tail, false, x.f.Size, null,
-                Url: record.Url.TrimEnd('/') + "/" + string.Join('/', x.f.Path.Split('/').Select(Uri.EscapeDataString))))]);
+                Url: record.Url.Length == 0 || (!_keepsOldUrls && record.DeploymentId != _live) ? null : record.Url.TrimEnd('/') + "/" + string.Join('/', x.f.Path.Split('/').Select(Uri.EscapeDataString))))]);
     }
 
     public string? Parent(string path) => path.Length == 0 ? null : path[..(path[..^1].LastIndexOf('/') + 1)];

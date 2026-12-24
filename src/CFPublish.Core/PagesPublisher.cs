@@ -9,7 +9,11 @@ public enum PublishStage { Preparing, Uploading, Deploying, Done }
 
 public sealed record PublishProgress(PublishStage Stage, string Message, double Fraction);
 
-public sealed record PublishResult(PagesDeployment Deployment, PagesProject Project, int TotalFiles, int UploadedFiles, bool Finished);
+/// <param name="Url">Canlı sitenin adresi; bilinmiyorsa boş.</param>
+/// <param name="RecordUrl">Bu yayının dosyalarının açılacağı adres.</param>
+public sealed record PublishResult(string Id, string Url, int TotalFiles, int UploadedFiles, bool Finished, string? RecordUrl = null);
+
+internal sealed record Asset(SiteFile File, string Hash);
 
 /// <summary>Bir klasörü Pages'e doğrudan yükler: özet, eksik dosyaları sorma, yükleme, yayın oluşturma.</summary>
 public sealed class PagesPublisher(CloudflareApi api)
@@ -19,31 +23,16 @@ public sealed class PagesPublisher(CloudflareApi api)
 
     internal TimeSpan PollDelay { get; init; } = TimeSpan.FromSeconds(2);
 
-    private sealed record Asset(SiteFile File, string Hash);
-
     public async Task<PublishResult> PublishAsync(string projectName, SiteScan scan, IProgress<PublishProgress> progress, CancellationToken ct)
     {
-        if (scan.NeedsServerCode)
-            throw new UserException("Bu klasörde \"functions\" klasörü ya da \"_worker.js\" var. CFPublish şimdilik yalnızca statik siteleri yayınlıyor; sunucu kodu eksik kalmasın diye yayın başlatılmadı.");
-        if (scan.Files.Count == 0) throw new UserException("Klasörde yayınlanacak dosya yok.");
-        if (scan.Files.FirstOrDefault(f => f.Size > SiteScanner.MaxFileSize) is { } big)
-            throw new UserException($"\"{big.RelativePath}\" 25 MiB sınırını aşıyor. Pages bu dosyayı kabul etmez; dosyayı R2'ye koyup oradan bağlantı verebilirsin.");
-
+        CheckFiles(scan);
         progress.Report(new(PublishStage.Preparing, "Proje denetleniyor", 0));
         var project = await api.GetProjectAsync(projectName, ct);
         var jwt = await api.GetUploadTokenAsync(projectName, ct);
         var limit = MaxFiles(jwt);
         if (scan.Files.Count > limit) throw new UserException($"Klasörde {scan.Files.Count:N0} dosya var; bu projede en çok {limit:N0} dosya yayınlanabilir.");
 
-        var assets = new ConcurrentBag<Asset>();
-        await System.Threading.Tasks.Parallel.ForEachAsync(scan.Files,
-            new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) },
-            async (file, token) =>
-            {
-                assets.Add(new Asset(file, await SiteScanner.HashAsync(file.FullPath, token)));
-                progress.Report(new(PublishStage.Preparing, $"Dosyalar inceleniyor ({assets.Count}/{scan.Files.Count})", 0.15 * assets.Count / scan.Files.Count));
-            });
-
+        var assets = await HashAllAsync(scan, progress, ct);
         var unique = assets.GroupBy(a => a.Hash).ToDictionary(g => g.Key, g => g.First());
         var jwtLock = new SemaphoreSlim(1);
 
@@ -112,7 +101,7 @@ public sealed class PagesPublisher(CloudflareApi api)
             catch (Exception ex) when (ex is HttpRequestException or TimeoutException or CloudflareException { IsTransient: true }) { }
         }
         progress.Report(new(PublishStage.Done, "Tamamlandı", 1));
-        return new PublishResult(deployment, project, scan.Files.Count, uploaded, finished);
+        return new PublishResult(deployment.Id, project.PrimaryDomain is { } domain ? "https://" + domain : deployment.Url, scan.Files.Count, uploaded, finished, deployment.Url);
 
         void ReportUpload() => progress.Report(new(PublishStage.Uploading,
             missing.Count == 0 ? "Yeni ya da değişmiş dosya yok" : $"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing.Count} dosya)",
@@ -133,6 +122,28 @@ public sealed class PagesPublisher(CloudflareApi api)
                 return true;
             });
         }
+    }
+
+    internal static void CheckFiles(SiteScan scan)
+    {
+        if (scan.NeedsServerCode)
+            throw new UserException("Bu klasörde \"functions\" klasörü ya da \"_worker.js\" var. CFPublish şimdilik yalnızca statik siteleri yayınlıyor; sunucu kodu eksik kalmasın diye yayın başlatılmadı.");
+        if (scan.Files.Count == 0) throw new UserException("Klasörde yayınlanacak dosya yok.");
+        if (scan.Files.FirstOrDefault(f => f.Size > SiteScanner.MaxFileSize) is { } big)
+            throw new UserException($"\"{big.RelativePath}\" 25 MiB sınırını aşıyor. Pages bu dosyayı kabul etmez; dosyayı R2'ye koyup oradan bağlantı verebilirsin.");
+    }
+
+    internal static async Task<IReadOnlyCollection<Asset>> HashAllAsync(SiteScan scan, IProgress<PublishProgress> progress, CancellationToken ct)
+    {
+        var assets = new ConcurrentBag<Asset>();
+        await System.Threading.Tasks.Parallel.ForEachAsync(scan.Files,
+            new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) },
+            async (file, token) =>
+            {
+                assets.Add(new Asset(file, await SiteScanner.HashAsync(file.FullPath, token)));
+                progress.Report(new(PublishStage.Preparing, $"Dosyalar inceleniyor ({assets.Count}/{scan.Files.Count})", 0.15 * assets.Count / scan.Files.Count));
+            });
+        return assets;
     }
 
     private static StringContent Json(object value) => new(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
@@ -194,22 +205,48 @@ public sealed class PagesPublisher(CloudflareApi api)
             {
                 var asset = _assets[i];
                 await stream.WriteAsync(Head(asset, i == 0), ct);
-                await using var file = SiteScanner.OpenRead(asset.File.FullPath);
-                if (file.Length != asset.File.Size) throw Changed(asset);
-                var hasher = new SiteScanner.AssetHasher(asset.File.FullPath);
-                await SiteScanner.CopyAsBase64Async(file, async chunk =>
-                {
-                    hasher.Append(chunk.Span);
-                    await stream.WriteAsync(chunk, ct);
-                    _sent(chunk.Length / 4 * 3);
-                }, ct);
-                // İçerik özetle uyuşmuyorsa istek yarım bırakılır; yanlış içerik bu özetle kaydedilmez.
-                if (hasher.Finish() != asset.Hash) throw Changed(asset);
+                await Base64FileContent.WriteAsync(asset, stream, _sent, ct);
                 await stream.WriteAsync(Tail(asset), ct);
             }
             await stream.WriteAsync("]"u8.ToArray(), ct);
         }
 
-        private static UserException Changed(Asset a) => new($"\"{a.File.RelativePath}\" yayın sırasında değişti. Kaydetme bitince yeniden yayınla.");
     }
+}
+
+/// <summary>Tek dosyayı base64 olarak akıtır ve içeriğin özetle aynı kaldığını doğrular.</summary>
+internal sealed class Base64FileContent : HttpContent
+{
+    private readonly Asset _asset;
+    private readonly Action<long> _sent;
+
+    public Base64FileContent(Asset asset, Action<long> sent)
+    {
+        (_asset, _sent) = (asset, sent);
+        Headers.ContentType = new(MimeTypes.For(asset.File.RelativePath));
+    }
+
+    protected override bool TryComputeLength(out long length) { length = (_asset.File.Size + 2) / 3 * 4; return true; }
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => WriteAsync(_asset, stream, _sent, CancellationToken.None);
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct) => WriteAsync(_asset, stream, _sent, ct);
+
+    public static async Task WriteAsync(Asset asset, Stream stream, Action<long> sent, CancellationToken ct)
+    {
+        await using var file = SiteScanner.OpenRead(asset.File.FullPath);
+        if (file.Length != asset.File.Size) throw Changed(asset);
+        var hasher = new SiteScanner.AssetHasher(asset.File.FullPath);
+        ReadOnlyMemory<byte> held = default;
+        await SiteScanner.CopyAsBase64Async(file, async chunk =>
+        {
+            hasher.Append(chunk.Span);
+            // Son parça, özet doğrulanana kadar bekletilir; değişmiş bir dosyanın isteği hiçbir zaman tamamlanmaz.
+            if (!held.IsEmpty) await stream.WriteAsync(held, ct);
+            held = chunk.ToArray();
+            sent(chunk.Length / 4 * 3);
+        }, ct);
+        if (hasher.Finish() != asset.Hash) throw Changed(asset);
+        if (!held.IsEmpty) await stream.WriteAsync(held, ct);
+    }
+
+    private static UserException Changed(Asset a) => new($"\"{a.File.RelativePath}\" yayın sırasında değişti. Kaydetme bitince yeniden yayınla.");
 }

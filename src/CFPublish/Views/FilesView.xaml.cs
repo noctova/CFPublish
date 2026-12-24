@@ -39,18 +39,64 @@ public partial class FilesView : UserControl
         (_state, _openSettings) = (state, openSettings);
         Files.ItemsSource = _rows;
         ResetPlaces();
-        state.Changed += ResetPlaces;
+        state.Changed += async () => { if (ResetPlaces() && IsLoaded) await LoadAsync(); };
+        state.CatalogChanged += FillPicker;
+        state.BusyChanged += () => Picker.IsEnabled = _state.BusyWith is null;
         Loaded += async (_, _) => await LoadAsync();
         (state.FilesReady ? TabR2 : TabLocal).IsChecked = true;
     }
 
-    private void ResetPlaces()
+    private string _localKey = "?", _r2Key = "?", _siteKey = "?";
+    private bool _filling;
+
+    /// <summary>Yalnızca hedefi değişen sekmeyi baştan başlatır. Açık sekme etkilendiyse true döner.</summary>
+    private bool ResetPlaces()
     {
         var s = _state.Settings;
-        _local = new(new LocalSource(), Directory.Exists(s.SiteFolder) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(s.SiteFolder)) : "");
-        _r2 = new(new R2Source(_state.R2, s.Bucket), "");
-        _pages = new(new PagesSource(_state.Api, s.ProjectName, _state.Records), "");
+        var shown = _place;
+        var account = $"{s.AccountId}/{_state.Store.HasToken}/";
+        if (_localKey != s.SiteFolder) { _localKey = s.SiteFolder; _local = new(new LocalSource(), Directory.Exists(s.SiteFolder) ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(s.SiteFolder)) : ""); }
+        var r2 = account + s.Jurisdiction + "/" + s.Bucket;
+        if (_r2Key != r2) { _r2Key = r2; _r2 = new(new R2Source(_state.R2, s.Bucket), ""); }
+        var site = account + s.SiteKind + "/" + s.ProjectName;
+        if (_siteKey != site) { _siteKey = site; _pages = new(new SiteSource(_state.Site, s.ProjectName, _state.Records), ""); }
         PickPlace();
+        FillPicker();
+        return shown != _place;
+    }
+
+    private void FillPicker()
+    {
+        _filling = true;
+        if (_place == _r2)
+        {
+            Picker.DisplayMemberPath = "";
+            Picker.ItemsSource = _state.BucketChoices;
+            Picker.SelectedItem = _state.Settings.Bucket;
+            System.Windows.Automation.AutomationProperties.SetName(Picker, "Bucket");
+        }
+        else if (_place == _pages)
+        {
+            Picker.DisplayMemberPath = "Label";
+            Picker.ItemsSource = _state.SiteChoices;
+            Picker.SelectedItem = _state.CurrentSite;
+            System.Windows.Automation.AutomationProperties.SetName(Picker, "Site");
+        }
+        _filling = false;
+        Picker.IsEnabled = _state.BusyWith is null;
+        Picker.Visibility = _place == _local ? Visibility.Collapsed : Visibility.Visible;
+        if (_place is null || _place == _local) return;
+        var r2 = _place == _r2;
+        EmptyTitle.Text = !_state.HasAccount ? "Önce Cloudflare hesabını bağla" : r2 ? "Yukarıdan bir bucket seç" : "Yukarıdan bir site seç";
+        EmptyText.Text = !_state.HasAccount ? "API anahtarını ve Hesap Kimliği'ni ayarlardan bir kez gir." : r2 ? _state.BucketsNote : _state.SitesNote;
+        EmptyButton.Visibility = _state.HasAccount ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void PickItem(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling) return;
+        if (Picker.SelectedItem is SiteTarget site) _state.SelectSite(site);
+        else if (Picker.SelectedItem is string bucket) _state.SelectBucket(bucket);
     }
 
     private void PickPlace() => _place = TabLocal.IsChecked == true ? _local : TabPages.IsChecked == true ? _pages : _r2;
@@ -68,14 +114,14 @@ public partial class FilesView : UserControl
         var place = _place;
         var path = place.History.Current;
         var ready = place == _local || (place == _r2 ? _state.FilesReady : _state.PagesReady);
-        EmptyTitle.Text = place == _r2 ? "R2 dosyalarını görmek için bucket seç" : "Yayınları görmek için Pages projesini seç";
-        EmptyText.Text = place == _r2 ? "Ayarlarda API anahtarını girip dosyalarının bulunduğu bucket'ı seç." : "Ayarlarda API anahtarını, sitenin klasörünü ve Pages projesini gir.";
         Empty.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        ListCard.Visibility = AddressBar.Visibility = Actions.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        FillPicker();
+        ListCard.Visibility = Actions.Visibility = Crumbs.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        AddressBar.Visibility = place == _local || _state.HasAccount ? Visibility.Visible : Visibility.Collapsed;
         DeleteButton.Visibility = place == _r2 ? Visibility.Visible : Visibility.Collapsed;
         UploadButton.Visibility = place == _pages ? Visibility.Collapsed : Visibility.Visible;
         UploadButton.Content = place == _local ? "R2'ye yükle" : "Dosya yükle";
-        ShowAddress(false);
+        Address.Visibility = Visibility.Collapsed;
         MoreButton.Visibility = Visibility.Collapsed;
         if (!append) { _rows.Clear(); _next = null; ListMessage.Text = "Yükleniyor…"; }
         UpdateButtons();
@@ -92,7 +138,7 @@ public partial class FilesView : UserControl
                 : place == _pages ? "Bu projede henüz yayın yok." : "Bu klasör boş.";
             if (place == _pages && _work is null)
                 Say(path.Length == 0 ? "Cloudflare yayındaki dosyaların listesini vermiyor. Yalnızca CFPublish 0.2 ve sonrasıyla bu bilgisayardan yapılan yayınların içine girilebilir."
-                    : "CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Bir dosyayı açınca tarayıcıda yayındaki hâli gösterilir.", false);
+                    : "CFPublish'in bu yayını yaparken tuttuğu dosya kaydı. Dosyalar tarayıcıda açılır; Worker sitelerinde yalnızca şu an yayında olan sürümün dosyaları açılabilir.", false);
         }
         catch (Exception ex)
         {
@@ -224,7 +270,7 @@ public partial class FilesView : UserControl
         var ok = CanDrop(e);
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
-        DropText.Text = $"Bırak, \"{(Prefix.Length == 0 ? _state.Settings.Bucket : Prefix.TrimEnd('/'))}\" içine yüklensin";
+        DropText.Text = $"Bırak, \"{_state.Settings.Bucket}{(Prefix.Length == 0 ? "" : "/" + Prefix.TrimEnd('/'))}\" içine yüklensin";
         DropHint.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -263,7 +309,7 @@ public partial class FilesView : UserControl
         var existing = new System.Collections.Concurrent.ConcurrentBag<string>();
         await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, t) => { if (await r2.ExistsAsync(i.Key, t)) existing.Add(i.Key); });
         if (!existing.IsEmpty && !ConfirmWindow.Ask(existing.Count == 1 ? "Dosyanın üzerine yazılsın mı?" : $"{existing.Count:N0} dosyanın üzerine yazılsın mı?",
-            "Bu adlar bucket'ta zaten var. Üzerine yazılan eski içerik geri getirilemez.", "Üzerine yaz", [.. existing.Order()], danger: true))
+            $"Bu adlar \"{_state.Settings.Bucket}\" bucket'ında zaten var. Üzerine yazılan eski içerik geri getirilemez.", "Üzerine yaz", [.. existing.Order()], danger: true))
             return "Yükleme yapılmadı.";
 
         long total = Math.Max(1, items.Sum(i => i.Size)), sent = 0, last = 0;
@@ -351,7 +397,7 @@ public partial class FilesView : UserControl
     }
 
     private void OnSelection(object sender, SelectionChangedEventArgs e) => UpdateButtons();
-    private async void Refresh(object sender, RoutedEventArgs e) { Say("", false); await LoadAsync(); }
+    private async void Refresh(object sender, RoutedEventArgs e) { Say("", false); await Task.WhenAll(LoadAsync(), _state.LoadCatalogAsync()); }
     private async void Back(object sender, RoutedEventArgs e) => await StepAsync(true);
     private async void Forward(object sender, RoutedEventArgs e) => await StepAsync(false);
     private async void Up(object sender, RoutedEventArgs e) => await UpAsync();

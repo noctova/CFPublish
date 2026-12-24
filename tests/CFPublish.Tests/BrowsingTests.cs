@@ -54,7 +54,7 @@ public class BrowsingTests
         var api = new CloudflareApi(FakeServer.Token, FakeServer.Account, new Endpoints(server.Url + "/api", (_, _) => server.Url));
         var records = new PublishRecords(_dir);
         records.Save(new("dep1", FakeServer.Account, FakeServer.Project, DateTimeOffset.Now, "https://1.ornek-site.pages.dev", [new("index.html", 5), new("oyun/a b.js", 7), new("oyun/alt/c.js", 3)]));
-        var s = new PagesSource(() => api, FakeServer.Project, records);
+        var s = new SiteSource(() => new PagesSite(api, FakeServer.Project), FakeServer.Project, records);
         var root = (await s.ListAsync("", null, default)).Entries;
         Assert.AreEqual("Şu an yayında", root[0].Note); Assert.IsTrue(root[0].CanOpen);
         Assert.AreEqual("dosya listesi yok", root[1].Note); Assert.IsFalse(root[1].CanOpen);
