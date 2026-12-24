@@ -2,6 +2,8 @@ using System.Windows;
 
 namespace CFPublish;
 
+public enum Existing { Cancel, Skip, Overwrite }
+
 public partial class ConfirmWindow : Window
 {
     private ConfirmWindow() => InitializeComponent();
@@ -17,6 +19,18 @@ public partial class ConfirmWindow : Window
         w.Option.Visibility = Visibility.Visible;
         return (w.ShowDialog() == true, w.Option.IsChecked == true);
     }
+
+    /// <summary>Hedefte aynı adlı dosyalar varken sorar.</summary>
+    public static Existing AskExisting(string body, IReadOnlyList<string> items)
+    {
+        var w = Make(items.Count == 1 ? "Dosyanın üzerine yazılsın mı?" : $"{items.Count:N0} dosyanın üzerine yazılsın mı?", body, "Üzerine yaz", items, true, null);
+        w.Skip.Visibility = Visibility.Visible;
+        var answer = w.ShowDialog();
+        return w._skipped ? Existing.Skip : answer == true ? Existing.Overwrite : Existing.Cancel;
+    }
+
+    private bool _skipped;
+    private void SkipExisting(object sender, RoutedEventArgs e) { _skipped = true; DialogResult = false; }
 
     public static void Info(string title, string body)
     {

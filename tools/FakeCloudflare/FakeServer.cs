@@ -26,6 +26,11 @@ public sealed class FakeServer : IDisposable
     public ConcurrentBag<string> Log { get; } = [];
     public List<Dictionary<string, byte[]>> Deployments { get; } = [];
     public int FailUploads, ExpireJwt, FailParts, PageSize = 1000, DelayMs;
+    /// <summary>Bu kadar indirme, dosyanın yarısında kopar.</summary>
+    public int CutDownloads;
+    /// <summary>Kopyalamadan hemen sonra çalışır (hedef ad verilir); bozuk kopya ya da değişen asıl dosya denemesi için.</summary>
+    public Action<string>? OnCopy;
+    private static string Tag(byte[] body) => $"\"{Convert.ToHexStringLower(MD5.HashData(body))}\"";
     public string FinalStatus = "success";
     private int _jwt;
 
@@ -207,7 +212,29 @@ public sealed class FakeServer : IDisposable
         if (key == "") { List(c, q, objects); return; }
         switch (method)
         {
-            case "HEAD": Reply(c, objects.ContainsKey(key) ? 200 : 404, ""); break;
+            case "HEAD" or "GET":
+                if (!objects.TryGetValue(key, out var found)) { Error(404, "NoSuchKey"); return; }
+                if (c.Request.Headers["If-Match"] is { } match && match != Tag(found)) { Error(412, "PreconditionFailed"); return; }
+                var from = c.Request.Headers["Range"] is { } range ? int.Parse(Regex.Match(range, @"^bytes=(\d+)-$").Groups[1].Value) : 0;
+                c.Response.StatusCode = from > 0 ? 206 : 200;
+                c.Response.Headers["ETag"] = Tag(found);
+                c.Response.ContentLength64 = found.Length - from;
+                if (method == "GET")
+                {
+                    if (Interlocked.Decrement(ref CutDownloads) >= 0) { c.Response.OutputStream.Write(found, from, (found.Length - from) / 2); c.Response.OutputStream.Flush(); Thread.Sleep(50); c.Response.Abort(); return; }
+                    c.Response.OutputStream.Write(found, from, found.Length - from);
+                }
+                c.Response.Close();
+                break;
+            case "PUT" when c.Request.Headers["x-amz-copy-source"] is { } copy:
+                var source = Uri.UnescapeDataString(copy)[(parts[1].Length + 2)..];
+                if (!objects.TryGetValue(source, out var original)) { Error(404, "NoSuchKey"); return; }
+                if (c.Request.Headers["x-amz-copy-source-if-match"] != Tag(original) || (c.Request.Headers["cf-copy-destination-if-none-match"] == "*" && objects.ContainsKey(key))) { Error(412, "PreconditionFailed"); return; }
+                objects[key] = original;
+                ObjectTypes[key] = ObjectTypes.GetValueOrDefault(source, "");
+                OnCopy?.Invoke(key);
+                Reply(c, 200, $"<CopyObjectResult><ETag>{Tag(original)}</ETag></CopyObjectResult>", "application/xml");
+                break;
             case "DELETE" when q.TryGetValue("uploadId", out var id): Multiparts.TryRemove(id, out _); Reply(c, 204, ""); break;
             case "DELETE": objects.TryRemove(key, out _); Reply(c, 204, ""); break;
             case "POST" when q.ContainsKey("uploads"):
@@ -257,6 +284,8 @@ public sealed class FakeServer : IDisposable
         var bodyHash = Convert.ToHexStringLower(SHA256.HashData(body));
         if (!m.Success || m.Groups[1].Value != TokenId || r.Headers["x-amz-content-sha256"] != bodyHash) return false;
         var names = m.Groups[3].Value;
+        // S3 gibi: gelen her x-amz-* başlığı imzaya dahil olmalı.
+        if (r.Headers.AllKeys.Any(h => h!.StartsWith("x-amz-", StringComparison.OrdinalIgnoreCase) && !names.Split(';').Contains(h.ToLowerInvariant()))) return false;
         var canonical = string.Join("\n", r.HttpMethod, path, string.Join('&', query.Split('&').Order(StringComparer.Ordinal)),
             string.Concat(names.Split(';').Select(n => $"{n}:{(n == "host" ? r.UserHostName : r.Headers[n])}\n")), names, bodyHash);
         byte[] H(byte[] k, string s) => HMACSHA256.HashData(k, Encoding.UTF8.GetBytes(s));

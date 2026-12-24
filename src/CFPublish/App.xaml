@@ -88,5 +88,36 @@
         <Grid><Border x:Name="PART_Track" Background="{DynamicResource ButtonBg}" CornerRadius="4"/><Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{DynamicResource Accent}" CornerRadius="4"/></Grid>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+
+    <Style x:Key="FileRowItem" TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+      <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    </Style>
+    <DataTemplate x:Key="FileRowTemplate">
+      <Border CornerRadius="5" BorderThickness="1">
+        <Border.Style><Style TargetType="Border">
+          <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Background" Value="Transparent"/>
+          <Style.Triggers><DataTrigger Binding="{Binding IsDropTarget}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Background" Value="{DynamicResource ButtonBg}"/></DataTrigger></Style.Triggers>
+        </Style></Border.Style>
+        <Grid Margin="3,2">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="{DynamicResource SizeWidth}"/><ColumnDefinition Width="{DynamicResource DateWidth}"/></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Style="{StaticResource Text}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding Name}"/>
+          <TextBlock Grid.Column="2" Style="{StaticResource Muted}" TextWrapping="NoWrap" Text="{Binding SizeText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="3" Style="{StaticResource Muted}" TextWrapping="NoWrap" Text="{Binding DateText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    <GridLength x:Key="SizeWidth">90</GridLength>
+    <GridLength x:Key="DateWidth">190</GridLength>
+
+    <Style x:Key="DropFrame" TargetType="Border">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="BorderThickness" Value="2"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Visibility" Value="Collapsed"/><Setter Property="IsHitTestVisible" Value="False"/>
+    </Style>
+    <Style x:Key="DropLabel" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Padding" Value="16,9"/><Setter Property="Margin" Value="14"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Bottom"/>
+    </Style>
+    <Style x:Key="DropLabelText" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="TextAlignment" Value="Center"/>
+    </Style>
   </Application.Resources>
 </Application>

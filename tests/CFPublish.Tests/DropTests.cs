@@ -62,15 +62,52 @@ public class DropTests
             Pump(() => Status(view) == "1 dosya silindi.");
             CollectionAssert.AreEquivalent(new[] { "gizli.txt", "resimler/alt/ş.png" }, server.Objects.Keys.ToArray());
 
+            // İki panel: R2'den bilgisayar panelindeki klasöre bırakınca iner, var olan dosya atlanabilir.
+            ((TextBox)view.FindName("Filter")).Clear();
+            server.Objects["resimler/alt/ş.png"] = [9, 9];
+            var pane = (LocalPane)view.FindName("Pane");
+            Assert.AreEqual(Visibility.Visible, pane.Visibility);
+            var inbox = Directory.CreateDirectory(Path.Combine(dir, "gelen", "resimler", "alt")).Parent!.Parent!.FullName;
+            File.WriteAllText(Path.Combine(inbox, "gizli.txt"), "bende");
+            _ = pane.OpenAsync(inbox);
+            Pump(() => ((ListView)pane.FindName("Files")).Items.Count == 2);
+            Pump(() => files.Items.Count == 2);
+            R2Selection.Dragging = new R2Selection("", [.. files.Items.Cast<FileRow>()]);
+            Answer("Skip"); Drop(pane);
+            Pump(() => Status(view).StartsWith("1 dosya indirildi", StringComparison.Ordinal));
+            Assert.AreEqual("bende", File.ReadAllText(Path.Combine(inbox, "gizli.txt")));
+            Assert.AreEqual(2, new FileInfo(Path.Combine(inbox, "resimler", "alt", "ş.png")).Length);
+
+            // R2 içinde klasör satırına bırakınca taşınır; aynı yere ya da kendi içine bırakmak bir şey yapmaz.
+            Pump(() => files.Items.Count == 2);
+            var row = (FileRow)files.Items[0];
+            R2Selection.Dragging = new R2Selection("", [(FileRow)files.Items[1]]);
+            Drop(files);
+            files.UpdateLayout();
+            Drop((UIElement)files.ItemContainerGenerator.ContainerFromItem(row));
+            Pump(() => Status(view) == "1 dosya taşındı.");
+            CollectionAssert.AreEquivalent(new[] { "resimler/gizli.txt", "resimler/alt/ş.png" }, server.Objects.Keys.ToArray());
+
+            // Üst klasöre taşımak için adres yolundaki bölüme bırakılır.
+            Pump(() => files.Items.Count == 1);
+            _ = view.OpenAsync("resimler/");
+            Pump(() => files.Items.Count == 2);
+            R2Selection.Dragging = new R2Selection("resimler/", [files.Items.Cast<FileRow>().Single(r => !r.IsFolder)]);
+            Drop(((Panel)view.FindName("Crumbs")).Children.OfType<Button>().First());
+            Pump(() => Status(view) == "1 dosya taşındı.");
+            Assert.IsTrue(server.Objects.ContainsKey("gizli.txt"));
+            R2Selection.Dragging = null;
+
             // Kısayola basınca o klasör açılır, üst klasöre çıkınca gelinen klasör seçilir.
             ((RadioButton)view.FindName("TabLocal")).IsChecked = true;
             var list = (ItemsControl)view.FindName("ShortcutList");
             Pump(() => list.Items.OfType<Shortcut>().Any(s => s.Name == "Masaüstü"));
+            Assert.AreEqual(Visibility.Collapsed, pane.Visibility);
             Assert.IsTrue(list.Items.OfType<Shortcut>().Any(s => s.Path == @"C:\"));
             var address = (TextBox)view.FindName("Address");
             address.Text = Path.Combine(dir, "resimler");
             address.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(view)!, 0, System.Windows.Input.Key.Enter) { RoutedEvent = UIElement.KeyDownEvent });
-            Pump(() => files.Items.Count == 1);
+            Pump(() => files.Items.Count == 1 && ((FileRow)files.Items[0]).Name == "alt");
             Click(view, "UpButton");
             Pump(() => files.SelectedItem is not null);
             StringAssert.Contains(files.SelectedItem.ToString()!, "resimler");

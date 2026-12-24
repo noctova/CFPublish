@@ -8,11 +8,25 @@ namespace CFPublish.Core;
 
 public sealed record R2Object(string Key, long Size, DateTimeOffset LastModified);
 public sealed record R2Page(IReadOnlyList<string> Folders, IReadOnlyList<R2Object> Objects, string? Next);
+/// <param name="ETag">Tırnaksız içerik etiketi.</param>
+public sealed record R2Head(long Size, string ETag);
 public sealed record UploadItem(string FilePath, string Key, long Size);
 
 /// <summary>R2'nin S3 uyumlu arayüzü. Erişim kimliği anahtarın kimliği, gizli anahtar ise değerinin SHA-256 özetidir.</summary>
 public sealed class R2Client(CloudflareApi api, string token, string bucket, string jurisdiction)
 {
+    /// <summary>Tek istekle kopyalanabilecek en büyük dosya (R2 sınırı 5 GB'ın biraz altı).</summary>
+    public const long MaxCopy = 4_900_000_000;
+
+    // Dosyalar bucket'ta durduğu gibi inmeli; sıkıştırılmış saklanan bir dosya kendiliğinden açılmasın.
+    private static readonly HttpClient Raw = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectTimeout = TimeSpan.FromSeconds(20),
+    })
+    { Timeout = Timeout.InfiniteTimeSpan, DefaultRequestHeaders = { { "User-Agent", "CFPublish" } } };
+
     private const int MinPart = 16 * 1024 * 1024;
     private readonly string _endpoint = api.Endpoints.S3(api.AccountId, jurisdiction);
     private readonly string _secret = SigV4.Hash(Encoding.UTF8.GetBytes(token));
@@ -46,10 +60,108 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         return all;
     }
 
-    public async Task<bool> ExistsAsync(string key, CancellationToken ct)
+    public async Task<bool> ExistsAsync(string key, CancellationToken ct) => await HeadAsync(key, ct) is not null;
+
+    /// <summary>Dosyanın boyutu ve etiketi; dosya yoksa null.</summary>
+    public async Task<R2Head?> HeadAsync(string key, CancellationToken ct)
     {
-        try { using var _ = await SendAsync(HttpMethod.Head, key, [], null, null, null, ct); return true; }
-        catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { return false; }
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Head, key, [], null, null, null, ct);
+            return new(response.Content.Headers.ContentLength ?? throw new UserException($"R2 dosyanın boyutunu bildirmedi: {key}"), Tag(response));
+        }
+        catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { return null; }
+    }
+
+    private static string Tag(HttpResponseMessage response) => response.Headers.TryGetValues("ETag", out var tag) ? Bare(tag.First()) : "";
+    private static string Bare(string tag) => (tag.StartsWith("W/", StringComparison.Ordinal) ? tag[2..] : tag).Trim('"');
+
+    /// <summary>Dosyanın "offset"ten sonrasını akış olarak açar. "etag" verilirse dosya değişmişse hata verir.</summary>
+    internal async Task<(HttpResponseMessage Response, Stream Body, R2Head Head)> OpenAsync(string key, long offset, string? etag, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        var headers = new Dictionary<string, string>();
+        if (offset > 0) headers["range"] = $"bytes={offset}-";
+        if (etag is { Length: > 0 }) headers["if-match"] = $"\"{etag}\"";
+        var response = await SendAsync(HttpMethod.Get, key, [], null, null, null, ct, headers);
+        try
+        {
+            if (offset > 0 && response.StatusCode != HttpStatusCode.PartialContent) throw new UserException($"R2 indirmeyi kaldığı yerden sürdürmedi: {key}");
+            var rest = response.Content.Headers.ContentLength ?? throw new UserException($"R2 dosyanın boyutunu bildirmedi: {key}");
+            return (response, await response.Content.ReadAsStreamAsync(ct), new(offset + rest, Tag(response)));
+        }
+        catch { response.Dispose(); throw; }
+    }
+
+    /// <summary>
+    /// Önce geçici bir dosyaya indirir; asıl ad ancak dosya eksiksiz inince oluşur. "overwrite" değilse var olan dosyaya dokunmaz.
+    /// </summary>
+    public async Task DownloadAsync(string key, string target, bool overwrite, DateTimeOffset? modified, Action<long> received, CancellationToken ct)
+    {
+        var temp = $"{target}.{Guid.NewGuid().ToString("N")[..8]}.indiriliyor";
+        long total = 0;
+        try
+        {
+            await using (var reader = new R2Reader(this, key))
+            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 17, FileOptions.Asynchronous))
+            {
+                var buffer = new byte[1 << 17];
+                for (int n; (n = await reader.ReadAsync(buffer, ct)) > 0;)
+                {
+                    await file.WriteAsync(buffer.AsMemory(0, n), ct);
+                    total += n;
+                    received(n);
+                }
+            }
+            if (modified is { } date) File.SetLastWriteTimeUtc(temp, date.UtcDateTime);
+            ct.ThrowIfCancellationRequested();
+            File.Move(temp, target, overwrite);
+        }
+        catch
+        {
+            if (total > 0) received(-total);
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    /// <summary>Sunucuda kopyalar ve kopyanın eksiksiz olduğunu doğrular. "overwrite" değilse hedefteki dosyaya dokunmaz.</summary>
+    /// <returns>Kopyalanan kaynağın o anki hâli.</returns>
+    public async Task<R2Head> CopyAsync(string source, string target, bool overwrite, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(target);
+        if (source == target) throw new UserException("Dosya zaten burada.");
+        if (Encoding.UTF8.GetByteCount(target) > 1024) throw new UserException($"Dosya yolu R2 için çok uzun: {target}");
+        var head = await HeadAsync(source, ct) ?? throw new UserException($"Dosya artık yok: {source}");
+        if (head.Size > MaxCopy) throw new UserException($"5 GB'a yakın ya da daha büyük dosyalar R2 içinde kopyalanamaz ve taşınamaz: {source}");
+        var headers = new Dictionary<string, string>
+        {
+            ["x-amz-copy-source"] = "/" + SigV4.Encode(bucket) + "/" + SigV4.EncodePath(source),
+            ["x-amz-copy-source-if-match"] = $"\"{head.ETag}\"",
+            ["x-amz-metadata-directive"] = "COPY",
+        };
+        if (!overwrite) headers["cf-copy-destination-if-none-match"] = "*";
+        string tag;
+        using (var response = await SendAsync(HttpMethod.Put, target, [], [], null, null, ct, headers))
+        {
+            // S3, kopyalama hatasını 200 koduyla da bildirebilir.
+            var answer = Parse(await response.Content.ReadAsStringAsync(ct));
+            if (answer.Name.LocalName == "Error") throw ToError(HttpStatusCode.InternalServerError, answer);
+            tag = Bare(Value(answer, "ETag"));
+        }
+        var copy = await HeadAsync(target, ct);
+        if (copy is null || copy.Size != head.Size || tag.Length == 0 || copy.ETag != tag)
+            throw new UserException($"Kopya doğrulanamadı: {target}. Asıl dosya yerinde duruyor.");
+        return head;
+    }
+
+    /// <summary>R2'de taşıma yoktur: kopyalar, kopyayı doğrular, asıl dosya bu sırada değişmediyse siler.</summary>
+    public async Task MoveAsync(string source, string target, bool overwrite, CancellationToken ct)
+    {
+        var copied = await CopyAsync(source, target, overwrite, ct);
+        if (await HeadAsync(source, ct) != copied) throw new UserException($"Dosya taşınırken değişti, asıl dosya silinmedi: {source}");
+        await DeleteAsync(source, ct);
     }
 
     public async Task DeleteAsync(string key, CancellationToken ct)
@@ -117,7 +229,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string key, Dictionary<string, string> query, byte[]? body, string? contentType, Action<long>? sent, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string key, Dictionary<string, string> query, byte[]? body, string? contentType, Action<long>? sent, CancellationToken ct, Dictionary<string, string>? extra = null)
     {
         var accessKey = await api.VerifyTokenAsync(ct);
         var path = "/" + SigV4.Encode(bucket) + (key.Length > 0 ? "/" + SigV4.EncodePath(key) : "");
@@ -135,6 +247,7 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
             };
             if (contentType is not null) headers["content-type"] = contentType;
             using var request = new HttpRequestMessage(method, uri);
+            foreach (var (name, value) in extra ?? []) { headers[name] = value; request.Headers.TryAddWithoutValidation(name, value); }
             request.Headers.TryAddWithoutValidation("x-amz-content-sha256", payloadHash);
             request.Headers.TryAddWithoutValidation("x-amz-date", headers["x-amz-date"]);
             request.Headers.TryAddWithoutValidation("Authorization",
@@ -146,10 +259,10 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
                 if (contentType is not null) request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
             }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(body is { Length: > 0 } ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(60));
+            timeout.CancelAfter(body is { Length: > 0 } ? TimeSpan.FromMinutes(30) : method == HttpMethod.Put ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(60));
             try
             {
-                var response = await CloudflareApi.Http.SendAsync(request, timeout.Token);
+                var response = await Raw.SendAsync(request, method == HttpMethod.Get && key.Length > 0 ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, timeout.Token);
                 if (response.IsSuccessStatusCode) return response;
                 using (response)
                 {
@@ -174,6 +287,9 @@ public sealed class R2Client(CloudflareApi api, string token, string bucket, str
         return new CloudflareException(status, code, code switch
         {
             "RequestTimeTooSkewed" => "Bilgisayarının saati yanlış görünüyor. Windows saatini eşitleyip yeniden dene.",
+            "PreconditionFailed" => "Dosya bu sırada değişti ya da hedefte aynı adlı bir dosya oluştu. Bu dosyaya dokunulmadı.",
+            _ when status == HttpStatusCode.PreconditionFailed => "Dosya bu sırada değişti. Listeyi yenileyip yeniden dene.",
+            "NoSuchKey" => "Dosya artık R2'de yok. Listeyi yenile.",
             "NoSuchBucket" => "Bu bucket bulunamadı. Ayarlardaki bucket adını ve veri bölgesini kontrol et.",
             "AccessDenied" or "SignatureDoesNotMatch" or "InvalidAccessKeyId" or "Unauthorized" => "Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.",
             _ when status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => "Anahtarın bu bucket için izni yok. Anahtarda Workers R2 Storage: Edit izni olmalı.",

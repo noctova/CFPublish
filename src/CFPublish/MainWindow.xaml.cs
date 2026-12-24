@@ -43,7 +43,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_state.BusyWith is { } work && !ConfirmWindow.Ask("Program kapatılsın mı?", $"{work} sürüyor. Şimdi kapatırsan yarıda kalır.", "Kapat", danger: true, owner: this)) e.Cancel = true;
+        if ((_state.BusyWith ?? (ShellDrag.Running > 0 ? "Windows Gezgini'ne kopyalama" : null)) is { } work && !ConfirmWindow.Ask("Program kapatılsın mı?", $"{work} sürüyor. Şimdi kapatırsan yarıda kalır.", "Kapat", danger: true, owner: this)) e.Cancel = true;
         base.OnClosing(e);
     }
 }

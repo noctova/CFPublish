@@ -18,6 +18,9 @@ public sealed class AppSettings
     /// <summary>Seçili sitenin en son başarıyla yayınlanan klasörü; farklı bir klasör ilk kez yayınlanırken onay istenir.</summary>
     public string PublishedFolder { get; set; } = "";
 
+    /// <summary>R2 sekmesinde bilgisayar paneli de gösterilsin mi?</summary>
+    public bool TwoPanes { get; set; } = true;
+
     /// <summary>Şu an seçili olmayan sitelerin klasör ve ayarları. Anahtar: hesap/tür/ad.</summary>
     public Dictionary<string, SiteSetup> OtherSites { get; set; } = [];
 

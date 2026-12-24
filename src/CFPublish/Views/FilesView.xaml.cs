@@ -11,27 +11,6 @@ namespace CFPublish.Views;
 
 public partial class FilesView : UserControl
 {
-    private sealed record Row(BrowseEntry Entry)
-    {
-        public string Name => Entry.Name;
-        public string Key => Entry.Path;
-        public bool IsFolder => Entry.IsFolder;
-        public string Icon => !IsFolder ? TypeIcon(Name) : Entry.Path.EndsWith(":\\", StringComparison.Ordinal) ? "\uEDA2" : "\uE8B7";
-        public string SizeText => Entry.Size is { } s ? Format.Size(s) : "";
-        public string DateText => Entry.Note is { Length: > 0 } note ? note : Entry.Date is { } d ? Format.Date(d) : "";
-
-        private static string TypeIcon(string name) => Path.GetExtension(name).ToLowerInvariant() switch
-        {
-            ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".avif" or ".svg" or ".ico" or ".bmp" or ".psd" => "\uE8B9",
-            ".mp4" or ".mkv" or ".mov" or ".webm" or ".avi" => "\uE714",
-            ".mp3" or ".wav" or ".ogg" or ".flac" or ".m4a" => "\uE8D6",
-            ".zip" or ".rar" or ".7z" or ".gz" or ".tar" => "\uF012",
-            ".html" or ".htm" => "\uE774",
-            ".css" or ".js" or ".mjs" or ".ts" or ".json" or ".xml" or ".cs" or ".py" or ".php" => "\uE943",
-            _ => "\uE8A5",
-        };
-    }
-
     private enum SortBy { Default, Name, Size, Date }
 
     /// <summary>Klasörler her zaman üstte kalır.</summary>
@@ -40,7 +19,7 @@ public partial class FilesView : UserControl
         private static readonly System.Globalization.CompareInfo Text = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
         public int Compare(object? x, object? y)
         {
-            var (a, b) = ((Row)x!, (Row)y!);
+            var (a, b) = ((FileRow)x!, (FileRow)y!);
             if (a.IsFolder != b.IsFolder) return a.IsFolder ? -1 : 1;
             var names = Text.Compare(a.Name, b.Name, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
             var order = by switch { SortBy.Size => Nullable.Compare(a.Entry.Size, b.Entry.Size), SortBy.Date => Nullable.Compare(a.Entry.Date, b.Entry.Date), _ => names };
@@ -48,11 +27,9 @@ public partial class FilesView : UserControl
         }
     }
 
-    private sealed class Place(IBrowseSource source, string start) { public IBrowseSource Source => source; public NavHistory History { get; } = new(start); }
-
     private readonly AppState _state;
     private readonly Action _openSettings;
-    private readonly ObservableCollection<Row> _rows = [];
+    private readonly ObservableCollection<FileRow> _rows = [];
     private CancellationTokenSource? _work;
     private Place _local = null!, _r2 = null!, _pages = null!, _place = null!;
     private string? _next;
@@ -75,11 +52,17 @@ public partial class FilesView : UserControl
         state.CatalogChanged += FillPicker;
         state.BusyChanged += () => Picker.IsEnabled = _state.BusyWith is null;
         Loaded += async (_, _) => await Task.WhenAll(LoadAsync(), LoadShortcutsAsync());
+        ListDrag.Attach(Files, StartDrag);
+        Pane.CanTransfer = () => _work is null && _state.FilesReady;
+        Pane.DownloadRequested += async (selection, folder) => await DownloadAsync(selection, folder);
+        Pane.UploadRequested += async paths => await UploadAsync(paths);
+        Pane.Failed += text => Say(text, true);
         // Dar pencerede kısayollar yalnızca simge olarak kalır.
         SizeChanged += (_, _) =>
         {
             var narrow = ActualWidth < 820;
-            (Sidebar.Width, Sidebar.Tag, FilterBox.Width, Picker.MaxWidth) = narrow ? (50, "dar", 150, 220) : (216, null, 210, 420);
+            (Sidebar.Width, Sidebar.Tag) = narrow ? (50, "dar") : (216, null);
+            ArrangePanes();
         };
         ShowSort();
         (state.FilesReady ? TabR2 : TabLocal).IsChecked = true;
@@ -138,10 +121,49 @@ public partial class FilesView : UserControl
         else if (Picker.SelectedItem is string bucket) _state.SelectBucket(bucket);
     }
 
+    /// <summary>R2 sekmesinde bilgisayar panelini açar ya da kapatır; iki panelde adres satırı ikiye bölünür.</summary>
+    private void ArrangePanes()
+    {
+        var r2 = _place == _r2 && _state.FilesReady;
+        var dual = r2 && _state.Settings.TwoPanes;
+        PaneButton.Visibility = DownloadButton.Visibility = r2 ? Visibility.Visible : Visibility.Collapsed;
+        var narrow = ActualWidth < 820;
+        Resources["SizeWidth"] = new GridLength(dual ? 72 : 90);
+        Resources["DateWidth"] = new GridLength(!dual ? 190 : narrow ? 0 : 125);
+        SortDate.Visibility = dual && narrow ? Visibility.Collapsed : Visibility.Visible;
+        if (dual != (Pane.Visibility == Visibility.Visible))
+        {
+            Pane.Visibility = Splitter.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+            PaneColumn.Width = dual ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            PaneColumn.MinWidth = dual ? 220 : 0;
+        }
+        foreach (var (element, single, two, span) in new (FrameworkElement, int, int, int)[] { (NavButtons, 0, 0, 1), (CrumbBox, 2, 1, 3) })
+        {
+            Grid.SetRow(element, dual ? 1 : 0);
+            Grid.SetColumn(element, dual ? two : single);
+            Grid.SetColumnSpan(element, dual ? span : 1);
+        }
+        Grid.SetColumn(Picker, dual ? 0 : 1);
+        Grid.SetColumnSpan(Picker, dual ? 3 : 1);
+        NavButtons.Margin = new Thickness(0, dual ? 8 : 0, 0, 0);
+        CrumbBox.Margin = new Thickness(8, dual ? 8 : 0, 0, 0);
+        Picker.Margin = new Thickness(dual ? 0 : 8, 0, 0, 0);
+        Picker.MaxWidth = dual ? double.PositiveInfinity : narrow ? 220 : 420;
+        FilterBox.Width = narrow ? 130 : dual ? 170 : 210;
+    }
+
+    private async void TogglePane(object sender, RoutedEventArgs e)
+    {
+        _state.Settings.TwoPanes = !_state.Settings.TwoPanes;
+        try { _state.Store.Save(_state.Settings); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Say(ErrorText.For(ex), true); }
+        await LoadAsync();
+    }
+
     private async Task LoadShortcutsAsync()
     {
         ShortcutList.ItemsSource = await Shortcuts.LoadAsync(_state.Settings.SiteFolders());
         ShowShortcuts();
+        Pane.SetShortcuts(ShortcutList.Items.OfType<Shortcut>());
     }
 
     private void ShowShortcuts()
@@ -186,7 +208,7 @@ public partial class FilesView : UserControl
         var text = Filter.Text.Trim();
         FilterHint.Visibility = Filter.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         var compare = new System.Globalization.CultureInfo("tr-TR").CompareInfo;
-        Rows.Filter = text.Length == 0 ? null : r => compare.IndexOf(((Row)r).Name, text, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+        Rows.Filter = text.Length == 0 ? null : r => compare.IndexOf(((FileRow)r).Name, text, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
         if (_rows.Count > 0) ListMessage.Text = Files.Items.Count == 0 ? "Bu klasörde eşleşen öğe yok." : "";
         UpdateButtons();
     }
@@ -207,7 +229,7 @@ public partial class FilesView : UserControl
     }
 
     /// <summary>Seçili ve görünen satırlar. Aramanın gizlediği bir dosya hiçbir işleme katılmaz.</summary>
-    private List<Row> Selected() => [.. Files.SelectedItems.Cast<Row>().Where(Files.Items.Contains)];
+    private List<FileRow> Selected() => [.. Files.SelectedItems.Cast<FileRow>().Where(Files.Items.Contains)];
 
     private void OpenMenu(object sender, ContextMenuEventArgs e)
     {
@@ -234,6 +256,7 @@ public partial class FilesView : UserControl
             else if (_place != _pages) Copy("Yolu kopyala", one.Key);
         }
         if (_place == _local) Add("R2'ye yükle", UploadSelectedAsync, UploadButton.IsEnabled);
+        if (_place == _r2) Add("İndir", () => DownloadSelectedAsync(), DownloadButton.IsEnabled);
         if (_place == _r2) Add("Sil", DeleteAsync, DeleteButton.IsEnabled);
         if (menu.Items.Count == 0) { e.Handled = true; return; }
         Files.ContextMenu = menu;
@@ -258,7 +281,9 @@ public partial class FilesView : UserControl
         if (from != (place, path)) Filter.Clear();
         _shownFolder = (place, path);
         ShowShortcuts();
+        ArrangePanes();
         ShowSort();
+        if (!append && Pane.Visibility == Visibility.Visible) _ = Pane.ShowAsync(_local);
         var ready = place == _local || (place == _r2 ? _state.FilesReady : _state.PagesReady);
         Empty.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
         FillPicker();
@@ -316,7 +341,7 @@ public partial class FilesView : UserControl
         BackButton.IsEnabled = _place.History.CanBack;
         ForwardButton.IsEnabled = _place.History.CanForward;
         UpButton.IsEnabled = _place.Source.Parent(_place.History.Current) is not null;
-        DeleteButton.IsEnabled = _work is null && selected.Count > 0;
+        DownloadButton.IsEnabled = DeleteButton.IsEnabled = _work is null && selected.Count > 0;
         UploadButton.IsEnabled = _work is null && (_place != _local || (selected.Count > 0 && _place.History.Current.Length > 0 && _state.FilesReady));
     }
 
@@ -328,12 +353,13 @@ public partial class FilesView : UserControl
             if (Crumbs.Children.Count > 0) Crumbs.Children.Add(new TextBlock { Text = "\uE76C", FontFamily = (FontFamily)FindResource("IconFont"), Style = (Style)FindResource("Muted"), FontSize = 10, Margin = new Thickness(6, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
             var button = new Button { Content = new TextBlock { Text = text }, Style = (Style)FindResource("Link") };
             System.Windows.Automation.AutomationProperties.SetName(button, text);
+            if (_place == _r2) (button.Tag, button.AllowDrop) = (target, true);
             button.Click += async (_, _) => await OpenAsync(target);
             Crumbs.Children.Add(button);
         }
     }
 
-    private async Task OpenAsync(string path)
+    internal async Task OpenAsync(string path)
     {
         _place.History.Go(path);
         if (_work is null) Say("", false);
@@ -351,16 +377,14 @@ public partial class FilesView : UserControl
         else if (entry.Url is not null) Shell.OpenUrl(entry.Url);
         else if (_place == _local)
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(entry.Path) { UseShellExecute = true })?.Dispose(); }
+            try { Shell.OpenFile(entry.Path); }
             catch (System.ComponentModel.Win32Exception ex) { Say("Dosya açılamadı: " + ex.Message, true); }
         }
     }
 
     private async void OnDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        var item = e.OriginalSource as DependencyObject;
-        while (item is not null and not ListViewItem) item = item is Visual ? VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item);
-        if (e.ChangedButton == MouseButton.Left && (item as ListViewItem)?.DataContext is Row row) await ActivateAsync(row.Entry);
+        if (e.ChangedButton == MouseButton.Left && FileRow.At(e.OriginalSource) is { } row) await ActivateAsync(row.Entry);
     }
 
     private async void OnMouse(object sender, MouseButtonEventArgs e)
@@ -383,7 +407,7 @@ public partial class FilesView : UserControl
 
     private async void OnKey(object sender, KeyEventArgs e)
     {
-        if (Address.IsKeyboardFocused) return;
+        if (Address.IsKeyboardFocused || Pane.IsKeyboardFocusWithin) return;
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Filter.Focus(); Filter.SelectAll(); return; }
         if (Filter.IsKeyboardFocused) return;
         var alt = Keyboard.Modifiers == ModifierKeys.Alt;
@@ -396,7 +420,7 @@ public partial class FilesView : UserControl
             Key.Back => UpAsync,
             Key.F5 => RefreshAsync,
             Key.Delete when _place == _r2 && Files.IsKeyboardFocusWithin => DeleteAsync,
-            Key.Enter when Files.IsKeyboardFocusWithin && Files.SelectedItem is Row row => () => ActivateAsync(row.Entry),
+            Key.Enter when Files.IsKeyboardFocusWithin && Files.SelectedItem is FileRow row => () => ActivateAsync(row.Entry),
             Key.L when Keyboard.Modifiers == ModifierKeys.Control => () => { ShowAddress(true); return Task.CompletedTask; },
             _ => null,
         };
@@ -429,26 +453,80 @@ public partial class FilesView : UserControl
         catch (Exception ex) when (ex is UserException or ArgumentException or NotSupportedException or IOException) { Say(ErrorText.For(ex), true); }
     }
 
-    private bool CanDrop(DragEventArgs e) => _work is null && _place == _r2 && _state.FilesReady && e.Data.GetDataPresent(DataFormats.FileDrop);
+    private void StartDrag()
+    {
+        var rows = Selected();
+        if (rows.Count == 0) return;
+        if (_place == _local)
+        {
+            // Sürücünün tamamı sürüklenmez.
+            if (_place.History.Current.Length > 0) DragDrop.DoDragDrop(Files, new DataObject(DataFormats.FileDrop, rows.Select(r => r.Key).ToArray()), DragDropEffects.Copy);
+            return;
+        }
+        if (_place != _r2) return;
+        var selection = new R2Selection(Prefix, rows);
+        try
+        {
+            var client = _state.R2();
+            R2Selection.Dragging = selection;
+            new ShellDrag(client, ct => DownloadPlanner.PlanAsync(client, selection.Files.ToList(), selection.Folders.ToList(), selection.Prefix, ct), (text, error) => { if (_work is null) Say(text, error); }).Run();
+        }
+        catch (UserException ex) { Say(ex.Message, true); }
+        finally { R2Selection.Dragging = null; }
+    }
+
+    private FileRow? _over;
+
+    /// <summary>Farenin altındaki klasör: klasör satırı, adres yolundaki bir bölüm ya da açık klasör.</summary>
+    private (string Path, FileRow? Row) TargetAt(object source)
+    {
+        if (FileRow.At(source) is { IsFolder: true } row && _rows.Contains(row)) return (row.Key, row);
+        for (var e = source as DependencyObject; e is not null && e != this; e = e is Visual ? VisualTreeHelper.GetParent(e) : LogicalTreeHelper.GetParent(e))
+            if (e is Button { Tag: string path } && Crumbs.IsAncestorOf(e)) return (path, null);
+        return (Prefix, null);
+    }
+
+    private DragDropEffects EffectFor(DragEventArgs e, string target)
+    {
+        if (_work is not null || _place != _r2 || !_state.FilesReady) return DragDropEffects.None;
+        if (R2Selection.Dragging is { } moving)
+            return moving.Folders.Any(f => target.StartsWith(f, StringComparison.Ordinal)) || target == moving.Prefix ? DragDropEffects.None
+                : e.KeyStates.HasFlag(DragDropKeyStates.ControlKey) ? DragDropEffects.Copy : DragDropEffects.Move;
+        return e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private void Mark(FileRow? row)
+    {
+        if (_over is not null) _over.IsDropTarget = false;
+        _over = row;
+        if (row is not null) row.IsDropTarget = true;
+    }
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        var ok = CanDrop(e);
-        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
-        DropText.Text = $"Bırak, \"{_state.Settings.Bucket}{(Prefix.Length == 0 ? "" : "/" + Prefix.TrimEnd('/'))}\" içine yüklensin";
+        var (target, row) = TargetAt(e.OriginalSource);
+        e.Effects = EffectFor(e, target);
+        var ok = e.Effects != DragDropEffects.None;
+        Mark(ok ? row : null);
+        DropText.Text = $"\"{Where(target)}\" içine " + (R2Selection.Dragging is null ? "yükle" : e.Effects == DragDropEffects.Move ? "taşı (Ctrl ile kopyala)" : "kopyala");
         DropHint.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnDragLeave(object sender, DragEventArgs e) => DropHint.Visibility = Visibility.Collapsed;
+    private string Where(string prefix) => _state.Settings.Bucket + (prefix.Length == 0 ? "" : "/" + prefix.TrimEnd('/'));
+
+    private void OnDragLeave(object sender, DragEventArgs e) { Mark(null); DropHint.Visibility = Visibility.Collapsed; }
 
     private void OnDrop(object sender, DragEventArgs e)
     {
-        DropHint.Visibility = Visibility.Collapsed;
+        OnDragLeave(sender, e);
         e.Handled = true;
-        if (!CanDrop(e) || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        var (target, _) = TargetAt(e.OriginalSource);
+        e.Effects = EffectFor(e, target);
+        if (e.Effects == DragDropEffects.None) return;
         // Gezgin, bırakma işlemi dönene kadar bekler; onay penceresi onu kilitlemesin.
-        Dispatcher.BeginInvoke(async () => await UploadAsync(paths));
+        if (R2Selection.Dragging is { } moving) { var move = e.Effects == DragDropEffects.Move; Dispatcher.BeginInvoke(async () => await RelocateAsync(moving, target, move)); }
+        else if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) Dispatcher.BeginInvoke(async () => await UploadAsync(paths, target));
     }
 
     private async void Pick(object sender, RoutedEventArgs e)
@@ -467,20 +545,87 @@ public partial class FilesView : UserControl
             await UploadAsync([.. rows.Select(r => r.Key)]);
     }
 
-    internal Task UploadAsync(string[] paths) => RunAsync("Yükleme", async (r2, ct) =>
+    internal Task UploadAsync(string[] paths, string? folder = null)
     {
-        Say("Dosyalar denetleniyor…", false);
-        var prefix = Prefix;
-        var items = await Task.Run(() => UploadPlanner.Plan(paths, prefix), ct);
-        if (items.Count == 0) return "Yüklenecek dosya bulunamadı.";
+        var prefix = folder ?? Prefix;
+        return RunAsync("Yükleme", async (r2, ct) =>
+        {
+            Say("Dosyalar denetleniyor…", false);
+            var items = await Task.Run(() => UploadPlanner.Plan(paths, prefix), ct);
+            if (items.Count == 0) return "Yüklenecek dosya bulunamadı.";
+            var existing = await ExistingAsync(r2, items.Select(i => i.Key), ct);
+            if (Resolve(existing, $"Bu adlar \"{_state.Settings.Bucket}\" bucket'ında zaten var. Üzerine yazılan eski içerik geri getirilemez.", ref items, i => i.Key) == Existing.Cancel) return "Yükleme yapılmadı.";
+            return await TransferAsync(items, i => i.Size, i => i.Key, "Yükleniyor", "dosya yüklendi", r2.UploadAsync, ct);
+        });
+    }
 
+    private async void Download(object sender, RoutedEventArgs e) => await DownloadSelectedAsync();
+
+    private async Task DownloadSelectedAsync()
+    {
+        var selection = new R2Selection(Prefix, Selected());
+        if (selection.Rows.Count == 0) return;
+        var folder = Pane.Visibility == Visibility.Visible ? Pane.Folder : "";
+        if (folder.Length == 0)
+        {
+            var dialog = new OpenFolderDialog { Title = "Nereye indirilsin?" };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            folder = dialog.FolderName;
+        }
+        await DownloadAsync(selection, folder);
+    }
+
+    internal Task DownloadAsync(R2Selection selection, string folder) => RunAsync("İndirme", async (r2, ct) =>
+    {
+        Say("Dosyalar listeleniyor…", false);
+        var plan = await DownloadPlanner.PlanAsync(r2, selection.Files, selection.Folders, selection.Prefix, ct);
+        IReadOnlyList<DownloadItem> items = [.. plan.Where(i => !i.IsFolder)];
+        string Target(DownloadItem i) => Path.Combine(folder, i.RelativePath);
+        var existing = await Task.Run(() => items.Where(i => File.Exists(Target(i))).Select(i => i.Key).ToHashSet(StringComparer.Ordinal), ct);
+        if (Resolve(existing, $"Bu adlar \"{folder}\" klasöründe zaten var. Üzerine yazılan eski dosya geri getirilemez.", ref items, i => i.Key) == Existing.Cancel) return "İndirme yapılmadı.";
+        await Task.Run(() =>
+        {
+            foreach (var i in plan) Directory.CreateDirectory(i.IsFolder ? Target(i) : Path.GetDirectoryName(Target(i))!);
+        }, ct);
+        return await TransferAsync(items, i => i.Size, i => i.Key, "İndiriliyor", $"dosya indirildi: {folder}",
+            (i, received, t) => r2.DownloadAsync(i.Key, Target(i), existing.Contains(i.Key), i.Modified, received, t), ct);
+    });
+
+    /// <summary>R2 içinde taşır ya da kopyalar.</summary>
+    internal Task RelocateAsync(R2Selection selection, string target, bool move) => RunAsync(move ? "Taşıma" : "Kopyalama", async (r2, ct) =>
+    {
+        Say("Dosyalar listeleniyor…", false);
+        var items = await MovePlanner.PlanAsync(r2, selection.Files, selection.Folders, target, ct);
+        var existing = await ExistingAsync(r2, items.Select(i => i.Target), ct);
+        if (Resolve(existing, $"Bu adlar \"{Where(target)}\" içinde zaten var. Üzerine yazılan eski içerik geri getirilemez.", ref items, i => i.Target) == Existing.Cancel) return move ? "Taşıma yapılmadı." : "Kopyalama yapılmadı.";
+        return await TransferAsync(items, _ => 1, i => i.Source, move ? "Taşınıyor" : "Kopyalanıyor", move ? "dosya taşındı" : "dosya kopyalandı", async (i, done, t) =>
+        {
+            if (move) await r2.MoveAsync(i.Source, i.Target, existing.Contains(i.Target), t);
+            else await r2.CopyAsync(i.Source, i.Target, existing.Contains(i.Target), t);
+            done(1);
+        }, ct, showBytes: false);
+    });
+
+    private static async Task<HashSet<string>> ExistingAsync(R2Client r2, IEnumerable<string> keys, CancellationToken ct)
+    {
         var existing = new System.Collections.Concurrent.ConcurrentBag<string>();
-        await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (i, t) => { if (await r2.ExistsAsync(i.Key, t)) existing.Add(i.Key); });
-        if (!existing.IsEmpty && !ConfirmWindow.Ask(existing.Count == 1 ? "Dosyanın üzerine yazılsın mı?" : $"{existing.Count:N0} dosyanın üzerine yazılsın mı?",
-            $"Bu adlar \"{_state.Settings.Bucket}\" bucket'ında zaten var. Üzerine yazılan eski içerik geri getirilemez.", "Üzerine yaz", [.. existing.Order()], danger: true))
-            return "Yükleme yapılmadı.";
+        await Parallel.ForEachAsync(keys, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = ct }, async (key, t) => { if (await r2.ExistsAsync(key, t)) existing.Add(key); });
+        return [.. existing];
+    }
 
-        long total = Math.Max(1, items.Sum(i => i.Size)), sent = 0, last = 0;
+    /// <summary>Aynı adlı dosyalar varsa ne yapılacağını sorar; atlanacaksa onları listeden çıkarır.</summary>
+    private static Existing Resolve<T>(HashSet<string> existing, string body, ref IReadOnlyList<T> items, Func<T, string> key)
+    {
+        if (existing.Count == 0) return Existing.Overwrite;
+        var answer = ConfirmWindow.AskExisting(body, [.. existing.Order()]);
+        if (answer == Existing.Skip) items = [.. items.Where(i => !existing.Contains(key(i)))];
+        return answer;
+    }
+
+    /// <summary>Dosyaları dörder dörder aktarır, ilerlemeyi gösterir. Bir dosyadaki hata diğerlerini durdurmaz.</summary>
+    private async Task<string> TransferAsync<T>(IReadOnlyList<T> items, Func<T, long> size, Func<T, string> name, string verb, string finished, Func<T, Action<long>, CancellationToken, Task> work, CancellationToken ct, bool showBytes = true)
+    {
+        long total = Math.Max(1, items.Sum(size)), sent = 0, last = 0;
         var done = 0;
         var failed = new System.Collections.Concurrent.ConcurrentBag<string>();
         void Report()
@@ -492,17 +637,18 @@ public partial class FilesView : UserControl
             {
                 if (_work is null) return;
                 Bar.Value = Math.Clamp((double)Interlocked.Read(ref sent) / total, 0, 1);
-                Say($"Yükleniyor ({done}/{items.Count} dosya, {Format.Size(Interlocked.Read(ref sent))} / {Format.Size(total)})", false);
+                Say($"{verb} ({done}/{items.Count} dosya" + (showBytes ? $", {Format.Size(Interlocked.Read(ref sent))} / {Format.Size(total)})" : ")"), false);
             });
         }
+        Report();
         await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (item, t) =>
         {
-            try { await r2.UploadAsync(item, n => { Interlocked.Add(ref sent, n); Report(); }, t); Interlocked.Increment(ref done); }
-            catch (Exception ex) when (!t.IsCancellationRequested) { failed.Add($"{item.Key}: {ErrorText.For(ex)}"); }
+            try { await work(item, n => { Interlocked.Add(ref sent, n); Report(); }, t); Interlocked.Increment(ref done); }
+            catch (Exception ex) when (!t.IsCancellationRequested) { failed.Add($"{name(item)}: {ErrorText.For(ex)}"); }
             Report();
         });
-        return Summary(done, "dosya yüklendi", failed);
-    });
+        return Summary(done, finished, failed);
+    }
 
     private async void Delete(object sender, RoutedEventArgs e) => await DeleteAsync();
 

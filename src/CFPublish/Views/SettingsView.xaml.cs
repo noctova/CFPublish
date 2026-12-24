@@ -59,7 +59,7 @@ public partial class SettingsView : UserControl
             if (_state.BusyWith is not null) throw new UserException("Bu sırada bir işlem başladı. Bitince yeniden kaydet.");
             var s = _state.Settings;
             // Başka hesaba geçilince eski hesabın seçimleri taşınmaz.
-            if (s.AccountId.Length > 0 && s.AccountId != account) s = new AppSettings { AccountId = account, OtherSites = s.OtherSites };
+            if (s.AccountId.Length > 0 && s.AccountId != account) s = new AppSettings { AccountId = account, OtherSites = s.OtherSites, TwoPanes = s.TwoPanes };
             s.AccountId = account;
             var region = Jurisdiction.SelectedValue as string ?? "default";
             if (s.Jurisdiction != region) (s.Jurisdiction, s.Bucket) = (region, "");
