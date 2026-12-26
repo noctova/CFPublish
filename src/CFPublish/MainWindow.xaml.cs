@@ -10,14 +10,17 @@ public partial class MainWindow : Window
     private readonly AppState _state;
     private readonly PublishView _publish;
     private readonly FilesView _files;
+    private readonly BrowserView _browser;
     private readonly SettingsView _settings;
 
     public MainWindow(AppState state)
     {
         InitializeComponent();
         _state = state;
-        _publish = new PublishView(state, ShowSettings);
+        _publish = new PublishView(state, ShowSettings, Browse);
         _files = new FilesView(state, ShowSettings);
+        _browser = new BrowserView(state);
+        _publish.Published += _browser.Reload;
         _settings = new SettingsView(state);
         VersionText.Text = T("Sürüm ", "Version ") + typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
         FitToScreen();
@@ -57,7 +60,15 @@ public partial class MainWindow : Window
     public void ShowSettings() => NavSettings.IsChecked = true;
 
     private void Navigate(object sender, RoutedEventArgs e) =>
-        Host.Content = sender == NavPublish ? _publish : sender == NavFiles ? _files : _settings;
+        Host.Content = sender == NavPublish ? _publish : sender == NavFiles ? _files : sender == NavBrowser ? _browser : _settings;
+
+    private void Browse(string url)
+    {
+        _browser.Open(url);
+        NavBrowser.IsChecked = true;
+    }
+
+    protected override void OnClosed(EventArgs e) { _browser.Release(); base.OnClosed(e); }
 
     protected override void OnClosing(CancelEventArgs e)
     {

@@ -38,7 +38,7 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
             string? blocked;
             try { blocked = Problem(await api.GetAsync($"/accounts/{api.AccountId}/workers/workers/{Uri.EscapeDataString(workerName)}/versions/latest", token)); }
             catch (CloudflareException ex) when (ex.Status == HttpStatusCode.NotFound) { blocked = T("henüz yayını yok", "has no deployment yet"); }
-            targets[i] = new(SiteTarget.Worker, workerName, Domain(workers[i]), blocked);
+            targets[i] = new(SiteTarget.Worker, workerName, await HostAsync(api, workers[i], token), blocked);
         });
         return targets;
     }
@@ -46,6 +46,20 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
     private static string? Problem(JsonElement version) =>
         CloudflareApi.Text(version, "main_module").Length > 0 ? T("kod içeriyor, yayınlanamaz", "contains code")
         : !version.TryGetProperty("assets", out var a) || a.ValueKind != JsonValueKind.Object ? T("statik dosyası yok", "has no static files") : null;
+
+    /// <summary>Özel alan adı, yoksa açıksa workers.dev adresi. Adres yalnızca gösterim içindir; öğrenilememesi hiçbir işlemi durdurmaz.</summary>
+    private static async Task<string?> HostAsync(CloudflareApi api, JsonElement worker, CancellationToken ct)
+    {
+        if (Domain(worker) is { } domain) return domain;
+        try
+        {
+            var name = CloudflareApi.Text(worker, "name");
+            var own = await api.GetAsync($"/accounts/{api.AccountId}/workers/scripts/{Uri.EscapeDataString(name)}/subdomain", ct);
+            if (!own.TryGetProperty("enabled", out var on) || on.ValueKind != JsonValueKind.True) return null;
+            return CloudflareApi.Text(await api.GetAsync($"/accounts/{api.AccountId}/workers/subdomain", ct), "subdomain") is { Length: > 0 } account ? $"{name}.{account}.workers.dev" : null;
+        }
+        catch (Exception ex) when (ex is CloudflareException or HttpRequestException or TimeoutException) { return null; }
+    }
 
     private static string? Domain(JsonElement worker) =>
         worker.TryGetProperty("references", out var r) && r.ValueKind == JsonValueKind.Object && r.TryGetProperty("domains", out var d) && d.ValueKind == JsonValueKind.Array
@@ -126,7 +140,7 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
             versions = new[] { new { version_id = versionId, percentage = 100 } },
         }, CancellationToken.None), CancellationToken.None);
         progress.Report(new(PublishStage.Done, T("Tamamlandı", "Done"), 1));
-        return new(CloudflareApi.Text(deployment, "id"), Domain(worker) is { } domain ? "https://" + domain : "", scan.Files.Count, uploaded, true);
+        return new(CloudflareApi.Text(deployment, "id"), await HostAsync(api, worker, CancellationToken.None) is { } domain ? "https://" + domain : "", scan.Files.Count, uploaded, true);
 
         void Report() => progress.Report(new(PublishStage.Uploading,
             missing == 0 ? T("Yeni ya da değişmiş dosya yok", "No new or changed files") : T($"Yükleniyor ({Volatile.Read(ref uploaded)}/{missing} dosya)", $"Uploading ({Volatile.Read(ref uploaded)}/{missing} files)"),
@@ -147,7 +161,7 @@ public sealed class WorkerSite(CloudflareApi api, string name) : ISite
     public async Task<IReadOnlyList<PagesDeployment>> ListDeploymentsAsync(int page, CancellationToken ct)
     {
         var list = await DeploymentsAsync(page, ct);
-        var domain = page == 1 && list.Count > 0 ? Domain(await api.GetAsync(Worker, ct)) : null;
+        var domain = page == 1 && list.Count > 0 ? await HostAsync(api, await api.GetAsync(Worker, ct), ct) : null;
         return [.. list.Select((d, i) => new PagesDeployment(CloudflareApi.Text(d, "id"), i == 0 && domain is not null ? "https://" + domain : "", "production",
             DateTimeOffset.Parse(CloudflareApi.Text(d, "created_on"), System.Globalization.CultureInfo.InvariantCulture), "deploy", "success"))];
     }

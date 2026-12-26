@@ -38,6 +38,7 @@
             <StackPanel Orientation="Horizontal" Margin="0,20,0,0">
               <Button x:Name="PublishButton" Style="{StaticResource Primary}" Content="{app:T 'Siteyi yayınla', 'Publish site'}" FontSize="16" Padding="26,12" Click="Publish"/>
               <Button x:Name="CancelButton" Style="{StaticResource Secondary}" Content="{app:T 'Durdur', 'Stop'}" Margin="10,0,0,0" Visibility="Collapsed" Click="Cancel"/>
+              <Button x:Name="ViewButton" Style="{StaticResource Secondary}" Content="{app:T 'Siteyi gör', 'View site'}" FontSize="16" Padding="22,12" Margin="10,0,0,0" Click="ViewSite"/>
             </StackPanel>
 
             <Expander x:Name="IgnoreBox" Header="{app:T 'Yayınlanmayacak dosyalar', 'Files not to publish'}" Margin="0,18,0,0">

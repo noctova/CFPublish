@@ -9,9 +9,13 @@ namespace CFPublish;
 
 public partial class App : Application
 {
+    /// <summary>Testler yalnızca kaynakları yükler; kullanıcının gerçek ayarları ve hesabı açılmaz.</summary>
+    internal bool ResourcesOnly { get; init; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (ResourcesOnly) return;
         Lang.Use(SavedLanguage());
         ApplyPalette(Resources);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyPalette(Resources));

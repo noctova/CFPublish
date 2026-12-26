@@ -243,12 +243,7 @@ public partial class FilesView : UserControl
             item.Click += async (_, _) => await action();
             menu.Items.Add(item);
         }
-        void Copy(string text, string value) => Add(text, () =>
-        {
-            try { Clipboard.SetText(value); Say(T("Kopyalandı.", "Copied."), false); }
-            catch (System.Runtime.InteropServices.COMException) { Say(T("Pano şu an başka bir program tarafından kullanılıyor. Yeniden dene.", "Another program is using the clipboard right now. Try again."), true); }
-            return Task.CompletedTask;
-        });
+        void Copy(string text, string value) => Add(text, () => { PutOnClipboard(value, T("Kopyalandı.", "Copied.")); return Task.CompletedTask; });
         if (rows is [var one])
         {
             if (one.IsFolder || one.Entry.Url is not null || _place == _local) Add(T("Aç", "Open"), () => ActivateAsync(one.Entry));
@@ -257,10 +252,41 @@ public partial class FilesView : UserControl
             else if (_place != _pages) Copy(T("Yolu kopyala", "Copy path"), one.Key);
         }
         if (_place == _local) Add(T("R2'ye yükle", "Upload to R2"), UploadSelectedAsync, UploadButton.IsEnabled);
+        if (_place == _r2 && rows.Where(r => !r.IsFolder).Select(r => r.Key).ToList() is { Count: > 0 } keys)
+            Add(keys.Count == 1 ? T("URL'yi kopyala", "Copy URL") : T($"{keys.Count} URL'yi kopyala", $"Copy {keys.Count} URLs"), () => CopyUrlsAsync(keys));
         if (_place == _r2) Add(T("İndir", "Download"), () => DownloadSelectedAsync(), DownloadButton.IsEnabled);
         if (_place == _r2) Add(T("Sil", "Delete"), DeleteAsync, DeleteButton.IsEnabled);
         if (menu.Items.Count == 0) { e.Handled = true; return; }
         Files.ContextMenu = menu;
+    }
+
+    /// <summary>Testler kullanıcının panosunu değiştirmesin diye ayrı.</summary>
+    internal Action<string> SetClipboard { get; set; } = Clipboard.SetText;
+
+    private void PutOnClipboard(string value, string done)
+    {
+        try { SetClipboard(value); Say(done, false); }
+        catch (System.Runtime.InteropServices.COMException) { Say(T("Pano şu an başka bir program tarafından kullanılıyor. Yeniden dene.", "Another program is using the clipboard right now. Try again."), true); }
+    }
+
+    /// <summary>Dosyaların tarayıcıda açılan adreslerini kopyalar. Bucket herkese açık değilse çalışmayan bir adres vermek yerine nedenini söyler.</summary>
+    internal async Task CopyUrlsAsync(IReadOnlyList<string> keys)
+    {
+        var bucket = _state.Settings.Bucket;
+        PublicAddress? address;
+        try { address = await PublicAddress.FindAsync(_state.Api(), bucket, _state.Settings.Jurisdiction, CancellationToken.None); }
+        catch (Exception ex) { Say(ErrorText.For(ex), true); return; }
+        if (address is not null)
+        {
+            PutOnClipboard(string.Join(Environment.NewLine, keys.Select(address.UrlOf)), (keys.Count == 1 ? T("URL kopyalandı.", "URL copied.") : T($"{keys.Count} URL kopyalandı.", $"{keys.Count} URLs copied."))
+                + (address.IsDevelopment ? T(" Bu r2.dev adresi hız sınırlıdır; kalıcı kullanım için bucket'a özel alan adı bağla.", " This r2.dev address is rate-limited; connect a custom domain to the bucket for regular use.") : ""));
+            return;
+        }
+        if (ConfirmWindow.Ask(T("Bu bucket herkese açık değil", "This bucket isn't public"),
+            T($"\"{bucket}\" bucket'ının çalışan bir herkese açık adresi yok, bu yüzden kopyalanacak bir URL de yok. Cloudflare'de bucket'ın Settings bölümünden özel alan adı bağlayabilir ya da r2.dev adresini açabilirsin. Dikkat: bunu yapınca bucket'taki bütün dosyalar, adresini bilen herkese açılır.",
+              $"The bucket \"{bucket}\" has no working public address, so there is no URL to copy. In Cloudflare you can connect a custom domain or turn on the r2.dev address in the bucket's Settings. Note: this makes every file in the bucket available to anyone who knows its address."),
+            T("Cloudflare'de aç", "Open in Cloudflare")))
+            Shell.OpenUrl("https://dash.cloudflare.com/?to=/:account/r2/overview");
     }
 
     private void PickPlace() => _place = TabLocal.IsChecked == true ? _local : TabPages.IsChecked == true ? _pages : _r2;

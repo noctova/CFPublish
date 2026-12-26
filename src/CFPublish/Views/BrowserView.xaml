@@ -1,0 +1,29 @@
+<UserControl x:Class="CFPublish.Views.BrowserView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="clr-namespace:CFPublish" PreviewKeyDown="OnKey">
+  <DockPanel Margin="20,20,20,20">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="BackButton" Style="{StaticResource IconButton}" Content="&#xE72B;" IsEnabled="False" ToolTip="{app:T 'Geri (Alt+Sol)', 'Back (Alt+Left)'}" AutomationProperties.Name="{app:T 'Geri', 'Back'}" Click="Back"/>
+        <Button x:Name="ForwardButton" Style="{StaticResource IconButton}" Content="&#xE72A;" IsEnabled="False" ToolTip="{app:T 'İleri (Alt+Sağ)', 'Forward (Alt+Right)'}" AutomationProperties.Name="{app:T 'İleri', 'Forward'}" Click="Forward"/>
+        <Button x:Name="RefreshButton" Style="{StaticResource IconButton}" Content="&#xE72C;" ToolTip="{app:T 'Yenile (F5)', 'Refresh (F5)'}" AutomationProperties.Name="{app:T 'Yenile', 'Refresh'}" Click="Refresh"/>
+      </StackPanel>
+      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8A7;" Margin="8,0,0,0" ToolTip="{app:T 'Varsayılan tarayıcında aç', 'Open in your default browser'}" AutomationProperties.Name="{app:T 'Varsayılan tarayıcında aç', 'Open in your default browser'}" Click="OpenOutside"/>
+      <ComboBox x:Name="Picker" DockPanel.Dock="Left" DisplayMemberPath="Name" MinWidth="140" MaxWidth="260" Margin="8,0,0,0" SelectionChanged="PickSite" AutomationProperties.Name="Site"/>
+      <TextBox x:Name="Address" Margin="8,0,0,0" MinHeight="36" VerticalContentAlignment="Center" KeyDown="AddressKey" GotKeyboardFocus="AddressFocus" AutomationProperties.Name="{app:T 'Adres', 'Address'}"/>
+    </DockPanel>
+    <ProgressBar x:Name="Loading" DockPanel.Dock="Top" Height="2" MinHeight="2" IsIndeterminate="False" Opacity="0" Foreground="{DynamicResource Accent}" Background="Transparent" BorderThickness="0" Margin="0,0,0,6"/>
+    <Grid>
+      <Border x:Name="Page" BorderBrush="{DynamicResource Line}" BorderThickness="1"/>
+      <Border x:Name="Notice" Style="{StaticResource Card}" VerticalAlignment="Top" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock x:Name="NoticeTitle" Style="{StaticResource Heading}"/>
+          <TextBlock x:Name="NoticeText" Style="{StaticResource Muted}" Margin="0,6,0,0"/>
+          <StackPanel x:Name="NoticeButtons" Orientation="Horizontal" Margin="0,16,0,0">
+            <Button Style="{StaticResource Primary}" Content="{app:T 'Varsayılan tarayıcında aç', 'Open in your default browser'}" Click="OpenOutside"/>
+            <Button x:Name="RetryButton" Style="{StaticResource Secondary}" Margin="10,0,0,0" Content="{app:T 'Yeniden dene', 'Try again'}" Click="Refresh"/>
+            <Button x:Name="RuntimeButton" Style="{StaticResource Link}" Margin="14,0,0,0" VerticalAlignment="Center" Content="{app:T 'WebView2\'yi Microsoft\'tan indir', 'Get WebView2 from Microsoft'}" Click="GetRuntime"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

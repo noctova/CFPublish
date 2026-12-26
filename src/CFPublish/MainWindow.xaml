@@ -13,6 +13,7 @@
         <StackPanel>
           <RadioButton x:Name="NavPublish" Style="{StaticResource Nav}" Tag="&#xE898;" Content="{app:T 'Yayınla', 'Publish'}" Checked="Navigate" GroupName="Nav"/>
           <RadioButton x:Name="NavFiles" Style="{StaticResource Nav}" Tag="&#xE8B7;" Content="{app:T 'Dosyalar', 'Files'}" Checked="Navigate" GroupName="Nav"/>
+          <RadioButton x:Name="NavBrowser" Style="{StaticResource Nav}" Tag="&#xE774;" Content="{app:T 'Tarayıcı', 'Browser'}" Checked="Navigate" GroupName="Nav"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="{app:T 'Ayarlar', 'Settings'}" Checked="Navigate" GroupName="Nav"/>
         </StackPanel>
       </DockPanel>

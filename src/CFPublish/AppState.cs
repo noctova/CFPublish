@@ -36,6 +36,10 @@ public sealed class AppState(SettingsStore store, Endpoints endpoints)
         }
     }
 
+    /// <summary>Program içi tarayıcının geçici dosyaları; kişisel ayarlarla karışmaz.</summary>
+    internal static string BrowserDirectory => DataDirectory == SettingsStore.DefaultDirectory
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CFPublish", "Tarayici") : Path.Combine(DataDirectory, "Tarayici");
+
     public static AppState Create()
     {
         var endpoints = Endpoints.Default;

@@ -21,7 +21,7 @@ public class DropTests
         try
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-            var app = new App();
+            var app = new App { ResourcesOnly = true };
             app.InitializeComponent();
             App.ApplyPalette(app.Resources);
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -61,6 +61,26 @@ public class DropTests
             Answer("Yes"); Click(view, "DeleteButton");
             Pump(() => Status(view) == "1 dosya silindi.");
             CollectionAssert.AreEquivalent(new[] { "gizli.txt", "resimler/alt/ş.png" }, server.Objects.Keys.ToArray());
+
+            // Sağ tık: herkese açık adres yoksa pano değişmez, varsa çalışan adres kopyalanır; klasörün adresi olmaz.
+            ((TextBox)view.FindName("Filter")).Clear();
+            var copied = new List<string>();
+            view.SetClipboard = copied.Add;
+            void CopyUrl()
+            {
+                typeof(FilesView).GetMethod("OpenMenu", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, [files, null]);
+                files.ContextMenu.Items.Cast<MenuItem>().Single(i => (string)i.Header == "URL'yi kopyala").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            Pump(() => files.Items.Count == 2);
+            files.SelectAll();
+            var asked = false;
+            Answer("No", () => asked = true); CopyUrl();
+            Pump(() => asked);
+            Assert.AreEqual(0, copied.Count);
+            server.CustomDomains.Add(("dosya.ornek.test", true, "active"));
+            CopyUrl();
+            Pump(() => Status(view) == "URL kopyalandı.");
+            CollectionAssert.AreEqual(new[] { "https://dosya.ornek.test/gizli.txt" }, copied);
 
             // İki panel: R2'den bilgisayar panelindeki klasöre bırakınca iner, var olan dosya atlanabilir.
             ((TextBox)view.FindName("Filter")).Clear();
@@ -127,13 +147,14 @@ public class DropTests
         target.RaiseEvent(args);
     }
 
-    private static void Answer(string button)
+    private static void Answer(string button, Action? seen = null)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         timer.Tick += (_, _) =>
         {
             if (Application.Current.Windows.OfType<ConfirmWindow>().FirstOrDefault(w => w.IsLoaded) is not { } dialog) return;
             timer.Stop();
+            seen?.Invoke();
             if (button == "No") dialog.Close();
             else ((Button)dialog.FindName(button)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         };

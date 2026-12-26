@@ -43,6 +43,13 @@ public sealed class FakeServer : IDisposable
     public Dictionary<string, List<(string Id, string Version)>> WorkerDeployments { get; } = new() { [StaticWorker] = [("wd1", "v1")], [CodeWorker] = [("kd1", "k1")] };
     public ConcurrentDictionary<string, byte[]> WorkerAssets { get; } = new();
     public Dictionary<string, string> WorkerManifest { get; private set; } = [];
+    /// <summary>Bucket'ın herkese açık adresleri: özel alan adları (ad, açık mı, durum) ve r2.dev.</summary>
+    public List<(string Domain, bool Enabled, string Status)> CustomDomains { get; } = [];
+    public bool DevAddress;
+    public string LastJurisdiction = "";
+    /// <summary>Özel alan adı olmayan Worker; workers.dev adresi açık.</summary>
+    public const string DevWorker = "dev-worker";
+    private int _pageViews;
     public bool WorkersForbidden;
     /// <summary>Sunucunun yeni sürümde bir ayarı beklenmedik biçimde değiştirmesini taklit eder.</summary>
     public Action<JsonObject>? OnPatch;
@@ -51,7 +58,8 @@ public sealed class FakeServer : IDisposable
     private void Workers(HttpListenerContext c, string path, string method, byte[] body)
     {
         if (WorkersForbidden) { Fail(c, 403, 10000, "Authentication error"); return; }
-        object Info(string n) => new { name = n, references = new { domains = new[] { new { hostname = n + ".ornek.test" } } } };
+        object Info(string n) => new { name = n, references = new { domains = n == DevWorker ? [] : new[] { new { hostname = n + ".ornek.test" } } } };
+        if (path == "/workers/subdomain") { Ok(c, new { subdomain = "ornek-hesap" }); return; }
         if (path == "/workers/workers") { Ok(c, Versions.Keys.Order().Select(Info)); return; }
         if (path == "/workers/assets/upload")
         {
@@ -86,6 +94,7 @@ public sealed class FakeServer : IDisposable
                 var missing = WorkerManifest.Values.Distinct().Where(h => !WorkerAssets.ContainsKey(h)).ToArray();
                 Ok(c, new { jwt = missing.Length == 0 ? "tamam" : "oturum", buckets = missing.Length == 0 ? [] : missing.Chunk(2) });
                 break;
+            case ("scripts", "GET", "subdomain"): Ok(c, new { enabled = true, previews_enabled = false }); break;
             case ("scripts", "GET", "deployments"):
                 Ok(c, new { deployments = WorkerDeployments[name].Select((d, i) => new { id = d.Id, created_on = DateTimeOffset.UtcNow.AddHours(-i), versions = new[] { new { version_id = d.Version, percentage = 100 } } }) });
                 break;
@@ -126,10 +135,18 @@ public sealed class FakeServer : IDisposable
             var raw = c.Request.RawUrl!;
             Log.Add(c.Request.HttpMethod + " " + raw);
             if (DelayMs > 0) await Task.Delay(DelayMs);
-            if (raw.StartsWith("/api/")) Api(c, raw[4..], ms.ToArray()); else S3(c, raw, ms.ToArray());
+            if (raw.StartsWith("/web/")) Page(c); else if (raw.StartsWith("/api/")) Api(c, raw[4..], ms.ToArray()); else S3(c, raw, ms.ToArray());
         }
         catch (Exception ex) when (ex is HttpListenerException or IOException or ObjectDisposedException) { }
         catch (Exception ex) { Log.Add("HATA " + ex); try { Reply(c, 500, "{}"); } catch { } }
+    }
+
+    /// <summary>Tarayıcı denemesi: her istekte sayacı artan, bir yıl önbelleğe alınabilir bir sayfa.</summary>
+    private void Page(HttpListenerContext c)
+    {
+        c.Response.Headers["Cache-Control"] = "public, max-age=31536000";
+        var n = Interlocked.Increment(ref _pageViews);
+        Reply(c, 200, $"<!doctype html><meta charset=utf-8><title>Deneme</title><body style='font:32px sans-serif;margin:60px'><h1>Sürüm {n}</h1><a href='/web/iki' target=_blank>Yeni pencere</a>", "text/html; charset=utf-8");
     }
 
     private static void Reply(HttpListenerContext c, int status, string body, string type = "application/json")
@@ -175,6 +192,10 @@ public sealed class FakeServer : IDisposable
         if (path == $"/accounts/{Account}/tokens/verify") Ok(c, new { id = TokenId, status = "active" });
         else if (path == $"/accounts/{Account}/pages/projects") Ok(c, new[] { Info() });
         else if (path == $"/accounts/{Account}/r2/buckets") Ok(c, new { buckets = new[] { new { name = Bucket }, new { name = Bucket2 } } });
+        else if (path == $"/accounts/{Account}/r2/buckets/{Bucket2}/domains/custom") Ok(c, new { domains = Array.Empty<object>() });
+        else if (path == $"/accounts/{Account}/r2/buckets/{Bucket2}/domains/managed") Ok(c, new { bucketId = "y", domain = "pub-yedek.r2.dev", enabled = false });
+        else if (path == $"/accounts/{Account}/r2/buckets/{Bucket}/domains/custom") { LastJurisdiction = c.Request.Headers["cf-r2-jurisdiction"] ?? ""; Ok(c, new { domains = CustomDomains.Select(d => new { domain = d.Domain, enabled = d.Enabled, status = new { ownership = d.Status, ssl = d.Status } }) }); }
+        else if (path == $"/accounts/{Account}/r2/buckets/{Bucket}/domains/managed") Ok(c, new { bucketId = "x", domain = "pub-ornek.r2.dev", enabled = DevAddress });
         else if (path == project) Ok(c, Info());
         else if (path == project + "/upload-token") Ok(c, new { jwt = CurrentJwt() });
         else if (path == project + "/deployments" && method == "GET") Ok(c, Enumerable.Range(Deployments.Count > 0 ? 0 : 1, 3).Select(i => Deployment(i, "success")));

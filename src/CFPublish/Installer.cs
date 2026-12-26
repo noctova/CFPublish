@@ -64,6 +64,13 @@ internal static class Installer
             if (Directory.Exists(records)) Directory.Delete(records, true);
             if (Directory.Exists(data) && !Directory.EnumerateFileSystemEntries(data).Any()) Directory.Delete(data);
         }
+        // Yalnızca program içi tarayıcının geçici dosyaları; kişisel ayar içermez.
+        try
+        {
+            if (Directory.Exists(AppState.BrowserDirectory)) Directory.Delete(AppState.BrowserDirectory, true);
+            if (Path.GetDirectoryName(AppState.BrowserDirectory) is { } parent && Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any()) Directory.Delete(parent);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         if (!string.Equals(Environment.ProcessPath, Program, StringComparison.OrdinalIgnoreCase)) return;
         // Çalışan program kendini silemez; kapandıktan sonra dosyası, ardından yalnızca boşsa klasörü silinir.

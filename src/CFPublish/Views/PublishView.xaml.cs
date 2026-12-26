@@ -11,6 +11,9 @@ public partial class PublishView : UserControl
 
     private readonly AppState _state;
     private readonly Action _openSettings;
+    private readonly Action<string> _browse;
+    /// <summary>Yayın bitince, yayınlanan sitenin adresiyle çağrılır.</summary>
+    internal event Action<string>? Published;
     private CancellationTokenSource? _cts;
     private string? _resultUrl;
     private string[] _archives = [];
@@ -18,10 +21,10 @@ public partial class PublishView : UserControl
     private bool _filling;
     private string _shownSite = "";
 
-    public PublishView(AppState state, Action openSettings)
+    public PublishView(AppState state, Action openSettings, Action<string> browse)
     {
         InitializeComponent();
-        (_state, _openSettings) = (state, openSettings);
+        (_state, _openSettings, _browse) = (state, openSettings, browse);
         state.Changed += Refresh;
         state.CatalogChanged += FillSites;
         state.BusyChanged += UpdateButtons;
@@ -46,6 +49,7 @@ public partial class PublishView : UserControl
         var free = _state.BusyWith is null;
         SitePicker.IsEnabled = ReloadButton.IsEnabled = FolderButton.IsEnabled = Ignore.IsEnabled = ExcludeButton.IsEnabled = free;
         PublishButton.IsEnabled = _cts is null && _state.Settings.SiteFolder.Length > 0 && _state.CurrentSite is { CanPublish: true };
+        ViewButton.Visibility = _state.CurrentSite?.Url is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private async void Refresh() => await RefreshAsync();
@@ -197,6 +201,7 @@ public partial class PublishView : UserControl
             Show(result.Finished
                 ? T($"Site yayında. {(result.UploadedFiles == 0 ? "Yüklenecek yeni dosya yoktu." : $"{N(result.UploadedFiles)} yeni ya da değişmiş dosya yüklendi.")}", $"The site is live. {(result.UploadedFiles == 0 ? "There were no new files to upload." : $"{N(result.UploadedFiles)} new or changed {(result.UploadedFiles == 1 ? "file" : "files")} uploaded.")}")
                 : T("Dosyalar yüklendi. Cloudflare yayını hâlâ işliyor; birkaç dakika sonra siteni kontrol et.", "The files were uploaded. Cloudflare is still processing the deployment; check your site in a few minutes."), url, false);
+            if (url is not null) Published?.Invoke(url);
         }
         catch (OperationCanceledException) { Show(T("Yayın durduruldu. Canlı sitede hiçbir şey değişmedi.", "Publishing was stopped. Nothing changed on the live site."), null, false); }
         catch (Exception ex) { Show(ErrorText.For(ex), null, true); }
@@ -222,7 +227,8 @@ public partial class PublishView : UserControl
     }
 
     private void Cancel(object sender, RoutedEventArgs e) { CancelButton.IsEnabled = false; _cts?.Cancel(); }
-    private void OpenResult(object sender, RoutedEventArgs e) { if (_resultUrl is not null) Shell.OpenUrl(_resultUrl); }
-    private void OpenUrl(object sender, RoutedEventArgs e) => Shell.OpenUrl((string)((Button)sender).Tag);
+    private void OpenResult(object sender, RoutedEventArgs e) { if (_resultUrl is not null) _browse(_resultUrl); }
+    private void OpenUrl(object sender, RoutedEventArgs e) => _browse((string)((Button)sender).Tag);
+    private void ViewSite(object sender, RoutedEventArgs e) { if (_state.CurrentSite?.Url is { } url) _browse(url); }
     private void OpenSettings(object sender, RoutedEventArgs e) => _openSettings();
 }

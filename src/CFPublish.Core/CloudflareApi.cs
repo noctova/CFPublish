@@ -92,6 +92,13 @@ public sealed class CloudflareApi(string token, string accountId, Endpoints endp
         return all;
     }
 
+    internal Task<JsonElement> GetBucketAsync(string bucket, string path, string jurisdiction, CancellationToken ct) => Retry.RunAsync(3, async () => (await SendAsync(() =>
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, Endpoints.Api + $"/accounts/{AccountId}/r2/buckets/{Uri.EscapeDataString(bucket)}{path}");
+        if (jurisdiction is not ("" or "default")) request.Headers.Add("cf-r2-jurisdiction", jurisdiction);
+        return request;
+    }, token, ct)).Result, ct);
+
     public async Task<IReadOnlyList<PagesDeployment>> ListDeploymentsAsync(string project, CancellationToken ct, int page = 1) =>
         [.. (await GetAsync($"{ProjectPath(project)}/deployments?env=production&page={page}&per_page=10", ct)).EnumerateArray().Select(ParseDeployment)];
 

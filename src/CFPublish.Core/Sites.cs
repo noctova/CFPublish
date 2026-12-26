@@ -6,6 +6,8 @@ public sealed record SiteTarget(string Kind, string Name, string? Domain = null,
 {
     public const string Pages = "pages", Worker = "worker";
     public bool CanPublish => Blocked is null;
+    /// <summary>Yayındaki sitenin adresi; bilinmiyorsa null.</summary>
+    public string? Url => string.IsNullOrEmpty(Domain) ? null : "https://" + Domain;
     public string Label => $"{Name}  ({string.Join(", ", new[] { Kind == Worker ? "Worker" : "Pages", Domain, Blocked }.Where(x => !string.IsNullOrEmpty(x)))})";
     // Ekran okuyucular seçim kutusundaki öğeyi bu metinle okur.
     public override string ToString() => Label;
